@@ -43,6 +43,13 @@ const ChatSelectionControls = React.memo(function ChatSelectionControls({
     onCopyMessages(selectedMessages);
   }, [onCopyMessages, selectedMessages]);
 
+  // `ChatSelectionActionBar` wires this straight into a button's `onClick`, so
+  // the click event must not reach `onShare` — it expects the message list.
+  const handleShare = useCallback(() => {
+    if (!selectedMessages.length || busy) return;
+    onShare(selectedMessages);
+  }, [busy, onShare, selectedMessages]);
+
   const handlePin = useCallback(async () => {
     if (!selectedMessages.length || busy) return;
     if (!chatId) {
@@ -86,7 +93,7 @@ const ChatSelectionControls = React.memo(function ChatSelectionControls({
       chatContentRailStyle={chatContentRailStyle}
       onCopy={handleCopy}
       onPin={handlePin}
-      onShare={onShare}
+      onShare={handleShare}
       onCancel={onCancel}
     />
   );

@@ -112,7 +112,7 @@ export function buildSharePayload({ character, scene, persona, userData, message
     resolveMediaUrl(userData?.profile_pic);
   const subtitle = scene ? (scene.intro || '') : (character?.tagline || '');
 
-  const lines = (messages || [])
+  const lines = (Array.isArray(messages) ? messages : [])
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
     .map((m, index) => {
       const isUser = m.role === 'user';
