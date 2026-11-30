@@ -11,19 +11,26 @@
  *                        contextLength) or they will lie (3% full when the
  *                        real budget is nearly exhausted).
  *  - multiplier        → cost multiplier relative to qwen-plus-character (1x)
+ *  - provider          → drives which generation params are even offered
+ *                        (see supportsGenerationParam in generationParams.js)
+ *  - generationParams  → optional per-model override of the provider default;
+ *                        only needed when one model in a provider family
+ *                        differs (mirrors ModelConfig.generation_params)
  */
 
 const MODEL_CONFIGS = [
   // Qwen Character
-  { id: "qwen-plus-character", maxOutputTokens: 4_000,  contextLength: 32_000,    multiplier: 1.0, description: "专为角色扮演优化" },
+  { id: "qwen-plus-character", maxOutputTokens: 4_000,  contextLength: 32_000,    multiplier: 1.0, description: "专为角色扮演优化", provider: "dashscope" },
 
   // DeepSeek
-  { id: "deepseek-v4-pro",    maxOutputTokens: 384_000, contextLength: 1_000_000, multiplier: 5.6, description: "推理能力强，适合复杂角色" },
-  { id: "deepseek-v4-flash",  maxOutputTokens: 384_000, contextLength: 1_000_000, multiplier: 1.9 },
+  { id: "deepseek-v4-pro",    maxOutputTokens: 384_000, contextLength: 1_000_000, multiplier: 5.6, description: "推理能力强，适合复杂角色", provider: "deepseek" },
+  // DeepSeek fixes top_p at 1.0 in non-thinking mode and ignores the value
+  // passed; this app always disables thinking. v4-pro honours it there.
+  { id: "deepseek-v4-flash",  maxOutputTokens: 384_000, contextLength: 1_000_000, multiplier: 1.9, provider: "deepseek", generationParams: ["temperature", "max_tokens"] },
 
   // Qwen
-  { id: "qwen3.7-plus",        maxOutputTokens: 64_000, contextLength: 1_000_000, multiplier: 2.5, description: "表现全面" },
-  { id: "qwen3.7-flash",       maxOutputTokens: 128_000, contextLength: 1_000_000, maxInputTokens: 32_000, multiplier: 0.25, description: "便宜" },
+  { id: "qwen3.7-plus",        maxOutputTokens: 64_000, contextLength: 1_000_000, multiplier: 2.5, description: "表现全面", provider: "dashscope" },
+  { id: "qwen3.7-flash",       maxOutputTokens: 128_000, contextLength: 1_000_000, maxInputTokens: 32_000, multiplier: 0.25, description: "便宜", provider: "dashscope" },
 
 ];
 

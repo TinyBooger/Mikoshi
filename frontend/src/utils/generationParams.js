@@ -8,6 +8,8 @@
  * "default" — the only correct representation is omission.
  */
 
+import { getModelConfig } from './modelConfigs';
+
 export const GENERATION_PARAM_KEYS = [
   'temperature',
   'top_p',
@@ -15,6 +17,33 @@ export const GENERATION_PARAM_KEYS = [
   'presence_penalty',
   'frequency_penalty',
 ];
+
+/**
+ * Which optional generation parameters actually take effect, per provider —
+ * mirrors SUPPORTED_GENERATION_PARAMS_BY_PROVIDER in backend/model_configs.py.
+ *
+ * DeepSeek documents both penalties as deprecated ("will not take effect if you
+ * pass it to the API"), and DashScope's OpenAI-compatible schema has
+ * presence_penalty but no frequency_penalty. Offering a control the provider
+ * ignores only pretends to tune the reply, so those sliders are hidden.
+ */
+const SUPPORTED_GENERATION_PARAMS_BY_PROVIDER = {
+  dashscope: ['temperature', 'top_p', 'max_tokens', 'presence_penalty'],
+  deepseek: ['temperature', 'top_p', 'max_tokens'],
+};
+
+/**
+ * True when *key* is a generation parameter the selected model honours.
+ *
+ * A model's own `generationParams` list wins over the provider table, mirroring
+ * ModelConfig.supported_generation_params on the backend.
+ */
+export const supportsGenerationParam = (modelId, key) => {
+  const { provider, generationParams } = getModelConfig(modelId);
+  if (generationParams) return generationParams.includes(key);
+  const supported = SUPPORTED_GENERATION_PARAMS_BY_PROVIDER[provider];
+  return supported ? supported.includes(key) : GENERATION_PARAM_KEYS.includes(key);
+};
 
 /** Slider geometry per parameter, shared by the form page and the chat sidebar. */
 export const GENERATION_PARAM_SPECS = {

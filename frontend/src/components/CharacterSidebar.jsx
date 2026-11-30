@@ -8,7 +8,7 @@ import ContentReportModal from './ContentReportModal';
 import { AVAILABLE_MODEL_IDS } from '../utils/modelConfigs';
 import { getTokenTiers, normalizeTokenTierValue } from '../utils/chatConfigHelpers';
 import GenerationParamSlider from './GenerationParamSlider';
-import { GENERATION_PARAM_SPECS, clampOptionalParam, defaultGenerationParams, formatParamValue, hasGenerationParamOverride, isGenerationParamSet } from '../utils/generationParams';
+import { GENERATION_PARAM_SPECS, clampOptionalParam, defaultGenerationParams, formatParamValue, hasGenerationParamOverride, isGenerationParamSet, supportsGenerationParam } from '../utils/generationParams';
 import ModelSelect from './ModelSelect';
 import { SIDEBAR_WIDTH, SIDEBAR_BORDER_WIDTH } from '../constants/layout';
 import { WALLPAPER_OPTIONS } from '../utils/chatPageConstants';
@@ -228,6 +228,16 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
     onSaveAdvancedChatConfig();
   };
   const selectedTokenTiers = getTokenTiers(advancedChatConfig?.model || 'deepseek-v4-flash');
+  // Sliders for parameters the model ignores are hidden (see
+  // supportsGenerationParam), so the UI never collects a value that does nothing.
+  const showTopP = supportsGenerationParam(advancedChatConfig?.model, 'top_p');
+  const showPresencePenalty = supportsGenerationParam(advancedChatConfig?.model, 'presence_penalty');
+  const showFrequencyPenalty = supportsGenerationParam(advancedChatConfig?.model, 'frequency_penalty');
+  const hiddenParamLabels = [
+    showTopP ? null : 'Top P',
+    showPresencePenalty ? null : '存在惩罚',
+    showFrequencyPenalty ? null : '频率惩罚',
+  ].filter(Boolean).join('、');
 
   const updateConfig = (key, value) => {
     const { min, max } = GENERATION_PARAM_SPECS[key];
@@ -1312,15 +1322,17 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                   labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
                 />
 
-                <GenerationParamSlider
-                  label="Top P"
-                  hint={<InfoHint text="核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。默认跟随所选模型自身的配置。" />}
-                  {...GENERATION_PARAM_SPECS.top_p}
-                  value={advancedChatConfig?.top_p}
-                  onChange={(next) => updateConfig('top_p', next)}
-                  className="mb-3"
-                  labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
-                />
+                {showTopP && (
+                  <GenerationParamSlider
+                    label="Top P"
+                    hint={<InfoHint text="核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。默认跟随所选模型自身的配置。" />}
+                    {...GENERATION_PARAM_SPECS.top_p}
+                    value={advancedChatConfig?.top_p}
+                    onChange={(next) => updateConfig('top_p', next)}
+                    className="mb-3"
+                    labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
+                  />
+                )}
 
                 <label style={{ fontSize: '0.76rem', color: '#666', display: 'block', marginBottom: 4 }}>
                   最大输出 Token: {formatParamValue(advancedChatConfig?.max_tokens)}
@@ -1343,30 +1355,35 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                   ))}
                 </select>
 
-                <GenerationParamSlider
-                  label="存在惩罚"
-                  hint={<InfoHint text="鼓励引入新内容。值越高，越不容易反复围绕同一主题。默认跟随所选模型自身的配置。" />}
-                  {...GENERATION_PARAM_SPECS.presence_penalty}
-                  value={advancedChatConfig?.presence_penalty}
-                  onChange={(next) => updateConfig('presence_penalty', next)}
-                  className="mb-3"
-                  labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
-                  inputClassName="form-range"
-                />
+                {showPresencePenalty && (
+                  <GenerationParamSlider
+                    label="存在惩罚"
+                    hint={<InfoHint text="鼓励引入新内容。值越高，越不容易反复围绕同一主题。默认跟随所选模型自身的配置。" />}
+                    {...GENERATION_PARAM_SPECS.presence_penalty}
+                    value={advancedChatConfig?.presence_penalty}
+                    onChange={(next) => updateConfig('presence_penalty', next)}
+                    className="mb-3"
+                    labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
+                    inputClassName="form-range"
+                  />
+                )}
 
-                <GenerationParamSlider
-                  label="频率惩罚"
-                  hint={<InfoHint text="抑制重复用词。值越高，越能减少词语和句式重复。默认跟随所选模型自身的配置。" />}
-                  {...GENERATION_PARAM_SPECS.frequency_penalty}
-                  value={advancedChatConfig?.frequency_penalty}
-                  onChange={(next) => updateConfig('frequency_penalty', next)}
-                  className="mb-3"
-                  labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
-                  inputClassName="form-range"
-                />
+                {showFrequencyPenalty && (
+                  <GenerationParamSlider
+                    label="频率惩罚"
+                    hint={<InfoHint text="抑制重复用词。值越高，越能减少词语和句式重复。默认跟随所选模型自身的配置。" />}
+                    {...GENERATION_PARAM_SPECS.frequency_penalty}
+                    value={advancedChatConfig?.frequency_penalty}
+                    onChange={(next) => updateConfig('frequency_penalty', next)}
+                    className="mb-3"
+                    labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
+                    inputClassName="form-range"
+                  />
+                )}
 
                 <div style={{ fontSize: '0.72rem', color: '#888', lineHeight: 1.4 }}>
                   未设置的参数不会发送给模型，由模型按自身默认值生成。修改后会立即用于当前聊天请求。
+                  {hiddenParamLabels && ` 当前模型不支持${hiddenParamLabels}，对应选项已隐藏。`}
                 </div>
               </div>
 

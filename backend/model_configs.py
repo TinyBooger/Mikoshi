@@ -61,6 +61,34 @@ DISABLE_THINKING_EXTRA_BODY: Dict[str, Dict[str, object]] = {
 
 
 # ---------------------------------------------------------------------------
+# Which optional generation parameters actually take effect
+# ---------------------------------------------------------------------------
+
+GENERATION_PARAM_NAMES = (
+    "temperature",
+    "top_p",
+    "max_tokens",
+    "presence_penalty",
+    "frequency_penalty",
+)
+
+# Taken from each provider's own Chat Completions schema:
+#   * DeepSeek  — ``presence_penalty`` / ``frequency_penalty`` are documented as
+#                 deprecated: "will not take effect if you pass it to the API".
+#   * DashScope — the OpenAI-compatible schema exposes ``presence_penalty`` but
+#                 has no ``frequency_penalty`` field.
+# A parameter outside a model's set is dropped before the request is built, and
+# the UI hides the matching control instead of collecting a value that does
+# nothing. The frontend mirrors this table in utils/generationParams.js.
+SUPPORTED_GENERATION_PARAMS_BY_PROVIDER: Dict[str, "frozenset[str]"] = {
+    PROVIDER_DASHSCOPE: frozenset(
+        {"temperature", "top_p", "max_tokens", "presence_penalty"}
+    ),
+    PROVIDER_DEEPSEEK: frozenset({"temperature", "top_p", "max_tokens"}),
+}
+
+
+# ---------------------------------------------------------------------------
 # Per-model pricing tier (used when cost varies by input token count)
 # ---------------------------------------------------------------------------
 
@@ -122,6 +150,9 @@ class ModelConfig:
         max_input_tokens: Optional[int] = None,
         # Capabilities
         thinking: bool = False,
+        # Which optional generation params take effect. ``None`` derives the set
+        # from ``provider`` (see SUPPORTED_GENERATION_PARAMS_BY_PROVIDER).
+        generation_params: Optional[frozenset] = None,
         # Which platform serves this model; decides the client and the shape of
         # provider-specific request fields (see DISABLE_THINKING_EXTRA_BODY).
         provider: str = PROVIDER_DASHSCOPE,
@@ -141,6 +172,9 @@ class ModelConfig:
         self.max_output_tokens = max_output_tokens
         self.max_input_tokens = max_input_tokens
         self.thinking = thinking
+        self.generation_params = (
+            frozenset(generation_params) if generation_params is not None else None
+        )
         self.provider = provider
         self.rpm = rpm
         self.tpm = tpm
@@ -176,6 +210,21 @@ class ModelConfig:
         if peak and self.peak_cache_hit_price_per_million is not None:
             return self.peak_cache_hit_price_per_million
         return self.cache_hit_price_per_million
+
+    @property
+    def supported_generation_params(self) -> "frozenset[str]":
+        """Optional generation params that take effect for this model.
+
+        Anything outside this set is dropped from the provider request: sending
+        it would only pretend to tune the reply (DeepSeek ignores both
+        penalties; DashScope has no ``frequency_penalty``; DeepSeek flash fixes
+        ``top_p`` at 1.0 in non-thinking mode).
+        """
+        if self.generation_params is not None:
+            return self.generation_params
+        return SUPPORTED_GENERATION_PARAMS_BY_PROVIDER.get(
+            self.provider, frozenset(GENERATION_PARAM_NAMES)
+        )
 
     def disable_thinking_payload(self) -> Dict[str, object]:
         """Provider-specific request fields that turn reasoning off.
@@ -264,6 +313,11 @@ MODELS: List[ModelConfig] = [
         max_output_tokens=384_000,
         thinking=True,
         provider=PROVIDER_DEEPSEEK,
+        # DeepSeek fixes top_p at 1.0 in non-thinking mode and ignores whatever
+        # is passed; this app always disables thinking, so top_p is inert here.
+        # deepseek-v4-pro honours it in non-thinking mode and keeps the default
+        # provider set.
+        generation_params=frozenset({"temperature", "max_tokens"}),
         max_concurrent=2500,
         multiplier=1.9,
     ),

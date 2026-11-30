@@ -65,6 +65,8 @@ def _thinking_off_extra_body(model):
 
 _LOGGED_THINKING_POLICY = set()
 
+_LOGGED_UNSUPPORTED_PARAMS = set()
+
 
 def _log_thinking_policy_once(model, extra_body):
     """Record the reasoning switch actually sent, once per model per process."""
@@ -75,6 +77,18 @@ def _log_thinking_policy_once(model, extra_body):
         "🧠 Reasoning disabled | model=%s | provider_fields=%s",
         model,
         extra_body or "none (model has no thinking mode)",
+    )
+
+
+def _log_unsupported_params_once(model, dropped):
+    """Record parameters the model ignores, once per model per process."""
+    if not dropped or model in _LOGGED_UNSUPPORTED_PARAMS:
+        return
+    _LOGGED_UNSUPPORTED_PARAMS.add(model)
+    logger.info(
+        "🚫 Dropping parameters the model does not support | model=%s | params=%s",
+        model,
+        ", ".join(sorted(dropped)),
     )
 
 
@@ -91,7 +105,8 @@ async def stream_chat_completion_with_config(
 
     A ``None`` parameter is left out of the request entirely so the provider
     falls back to that model's own default — sending ``None`` would be
-    serialized (and rejected) instead.
+    serialized (and rejected) instead. Parameters the selected model does not
+    support are dropped for the same reason: it would only look like tuning.
     """
     selected_client = _get_client_for_model(model)
     extra_body = _thinking_off_extra_body(model)
@@ -103,17 +118,19 @@ async def stream_chat_completion_with_config(
         "presence_penalty": presence_penalty,
         "frequency_penalty": frequency_penalty,
     }
+    model_config = get_model(model) if isinstance(model, str) else None
+    requested = {key for key, value in generation_params.items() if value is not None}
+    if model_config is not None:
+        supported = model_config.supported_generation_params
+        _log_unsupported_params_once(model, requested - supported)
+        requested &= supported
     stream = await selected_client.chat.completions.create(
         model=model,
         messages=messages,
         stream=True,
         stream_options={"include_usage": True},
         extra_body=extra_body,
-        **{
-            key: value
-            for key, value in generation_params.items()
-            if value is not None
-        },
+        **{key: generation_params[key] for key in generation_params if key in requested},
     )
 
     async for chunk in stream:

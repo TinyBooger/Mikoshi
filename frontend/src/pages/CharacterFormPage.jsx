@@ -29,6 +29,7 @@ import {
   formatParamValue,
   hasGenerationParamOverride,
   isGenerationParamSet,
+  supportsGenerationParam,
 } from '../utils/generationParams';
 import ModelSelect from '../components/ModelSelect';
 import BanNotice from '../components/BanNotice';
@@ -306,6 +307,17 @@ export default function CharacterFormPage() {
   const draftRestoredRef = useRef(false);
   const [showDraftBanner, setShowDraftBanner] = useState(false);
   const selectedTokenTiers = getTokenTiers(charData.model || DEFAULT_CHAT_CONFIG.model);
+  // Sliders for parameters the model ignores are hidden (see
+  // supportsGenerationParam), so the UI never collects a value that does nothing.
+  const showTopP = supportsGenerationParam(charData.model, 'top_p');
+  const showPresencePenalty = supportsGenerationParam(charData.model, 'presence_penalty');
+  const showFrequencyPenalty = supportsGenerationParam(charData.model, 'frequency_penalty');
+  const visiblePenaltyCount = (showPresencePenalty ? 1 : 0) + (showFrequencyPenalty ? 1 : 0);
+  const hiddenParamLabels = [
+    showTopP ? null : 'Top P',
+    showPresencePenalty ? null : '存在惩罚',
+    showFrequencyPenalty ? null : '频率惩罚',
+  ].filter(Boolean).join('、');
   const isAdvancedDescription = charData.description.trim().length > ADVANCED_DESCRIPTION_THRESHOLD;
 
   // Greeting capacity: every manual greeting row counts as one slot and the
@@ -645,7 +657,10 @@ export default function CharacterFormPage() {
     formData.append("model", finalModel);
     // "default" tells the backend to store NULL, meaning "no override: let the
     // model use its own default" instead of freezing today's numbers in.
+    // Parameters the selected model ignores are omitted (not sent as "default")
+    // so a value saved for another model survives a round-trip through this one.
     const appendGenerationParam = (field, value) => {
+      if (!supportsGenerationParam(finalModel, field)) return;
       formData.append(field, isGenerationParamSet(value) ? String(value) : 'default');
     };
     appendGenerationParam("temperature", charData.temperature);
@@ -1221,20 +1236,22 @@ export default function CharacterFormPage() {
                     onChange={next => updateConfig('temperature', next)}
                   />
 
-                  <GenerationParamSlider
-                    className="mb-3"
-                    label="Top P"
-                    labelClassName="form-label"
-                    labelStyle={{ fontSize: '0.9rem' }}
-                    inputClassName="form-range"
-                    hint={<InfoHint text={'核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。'} />}
-                    {...GENERATION_PARAM_SPECS.top_p}
-                    value={charData.top_p}
-                    onChange={next => updateConfig('top_p', next)}
-                  />
+                  {showTopP && (
+                    <GenerationParamSlider
+                      className="mb-3"
+                      label="Top P"
+                      labelClassName="form-label"
+                      labelStyle={{ fontSize: '0.9rem' }}
+                      inputClassName="form-range"
+                      hint={<InfoHint text={'核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。'} />}
+                      {...GENERATION_PARAM_SPECS.top_p}
+                      value={charData.top_p}
+                      onChange={next => updateConfig('top_p', next)}
+                    />
+                  )}
 
                   <div className="row g-3">
-                    <div className="col-md-4">
+                    <div className={visiblePenaltyCount === 0 ? 'col-md-12' : 'col-md-4'}>
                       <label className="form-label" style={{ fontSize: '0.9rem' }}>
                         最大输出 Token: {formatParamValue(charData.max_tokens)}
                         <InfoHint text={'单次回复的最大长度。留空则使用模型自身默认值。'} />
@@ -1256,33 +1273,38 @@ export default function CharacterFormPage() {
                         ))}
                       </select>
                     </div>
-                    <div className="col-md-4">
-                      <GenerationParamSlider
-                        label="存在惩罚"
-                        labelClassName="form-label"
-                        labelStyle={{ fontSize: '0.9rem' }}
-                        inputClassName="form-range"
-                        hint={<InfoHint text={'鼓励引入新内容。值越高，越不容易反复围绕同一主题。'} />}
-                        {...GENERATION_PARAM_SPECS.presence_penalty}
-                        value={charData.presence_penalty}
-                        onChange={next => updateConfig('presence_penalty', next)}
-                      />
-                    </div>
-                    <div className="col-md-4">
-                      <GenerationParamSlider
-                        label="频率惩罚"
-                        labelClassName="form-label"
-                        labelStyle={{ fontSize: '0.9rem' }}
-                        inputClassName="form-range"
-                        hint={<InfoHint text={'抑制重复用词。值越高，越能减少词语和句式重复。'} />}
-                        {...GENERATION_PARAM_SPECS.frequency_penalty}
-                        value={charData.frequency_penalty}
-                        onChange={next => updateConfig('frequency_penalty', next)}
-                      />
-                    </div>
+                    {showPresencePenalty && (
+                      <div className={visiblePenaltyCount === 1 ? 'col-md-8' : 'col-md-4'}>
+                        <GenerationParamSlider
+                          label="存在惩罚"
+                          labelClassName="form-label"
+                          labelStyle={{ fontSize: '0.9rem' }}
+                          inputClassName="form-range"
+                          hint={<InfoHint text={'鼓励引入新内容。值越高，越不容易反复围绕同一主题。'} />}
+                          {...GENERATION_PARAM_SPECS.presence_penalty}
+                          value={charData.presence_penalty}
+                          onChange={next => updateConfig('presence_penalty', next)}
+                        />
+                      </div>
+                    )}
+                    {showFrequencyPenalty && (
+                      <div className={visiblePenaltyCount === 1 ? 'col-md-8' : 'col-md-4'}>
+                        <GenerationParamSlider
+                          label="频率惩罚"
+                          labelClassName="form-label"
+                          labelStyle={{ fontSize: '0.9rem' }}
+                          inputClassName="form-range"
+                          hint={<InfoHint text={'抑制重复用词。值越高，越能减少词语和句式重复。'} />}
+                          {...GENERATION_PARAM_SPECS.frequency_penalty}
+                          value={charData.frequency_penalty}
+                          onChange={next => updateConfig('frequency_penalty', next)}
+                        />
+                      </div>
+                    )}
                   </div>
                   <div style={{ fontSize: '0.78rem', color: '#6b7280', marginTop: '0.75rem' }}>
                     未设置的参数不会发送给模型，由模型自身的默认配置决定。
+                    {hiddenParamLabels && ` 当前模型不支持${hiddenParamLabels}，对应选项已隐藏。`}
                   </div>
                 </div>
               </div>
