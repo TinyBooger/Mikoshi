@@ -93,8 +93,14 @@ export const SHARED_TOKEN_TIERS = [
 
 export const DEFAULT_ADVANCED_CHAT_CONFIG = {
   model: 'qwen-plus-character',
-  presence_penalty: 0,
-  frequency_penalty: 0,
+  // `null` = "use the model's own default": the parameter is left out of the
+  // request entirely. Every model/provider ships a different default, so there
+  // is no value we could sensibly send instead.
+  temperature: null,
+  top_p: null,
+  max_tokens: null,
+  presence_penalty: null,
+  frequency_penalty: null,
   interface_preference: 'bubbles',
   // Prompt-only local-time marker. On by default; Pro users can turn it off.
   time_awareness: true,

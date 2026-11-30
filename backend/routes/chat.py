@@ -3,7 +3,12 @@ from fastapi.responses import JSONResponse, StreamingResponse, Response
 from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 from database import get_db, SessionLocal
-from model_configs import ALLOWED_MODEL_IDS, get_model, derive_per_turn_context_budget
+from model_configs import (
+    ALLOWED_MODEL_IDS,
+    DEFAULT_MAX_TOKENS_RESERVATION,
+    get_model,
+    derive_per_turn_context_budget,
+)
 from utils.session import get_current_user, verify_session_token
 from utils.llm_client import stream_chat_completion_with_config
 from utils.asr_utils import ASR_MODEL, ASR_SAMPLE_RATE, DASHSCOPE_API_KEY
@@ -224,41 +229,43 @@ def generate_chat_title(messages, existing_title=None):
 
 
 def parse_chat_config(chat_config):
-    defaults = {
-        "model": "deepseek-v4-flash",
-        "max_tokens": 4000,
-        "temperature": 1.3,
-        "top_p": 0.9,
-        "presence_penalty": 0.0,
-        "frequency_penalty": 0.0,
-        "time_awareness": True,
-    }
+    """Normalize the per-request chat config.
+
+    The five generation parameters stay ``None`` unless the client sent a value.
+    ``None`` propagates all the way to the provider call, which then omits the
+    keyword so the model's own default applies — every provider and model has a
+    different default, so there is no value we could substitute.
+    """
+    config = default_chat_config()
 
     if not isinstance(chat_config, dict):
-        return defaults
+        return config
 
-    config = dict(defaults)
     model = chat_config.get("model")
     if isinstance(model, str) and model in ALLOWED_MODEL_IDS:
         config["model"] = model
 
-    try:
-        config["max_tokens"] = int(chat_config.get("max_tokens", defaults["max_tokens"]))
-    except (TypeError, ValueError):
-        config["max_tokens"] = defaults["max_tokens"]
-
-
-    def clamp_float(key, min_value, max_value):
+    raw_max_tokens = chat_config.get("max_tokens")
+    if raw_max_tokens is not None:
         try:
-            value = float(chat_config.get(key, defaults[key]))
+            config["max_tokens"] = max(1, int(raw_max_tokens))
         except (TypeError, ValueError):
-            value = defaults[key]
+            config["max_tokens"] = None
+
+    def optional_float(key, min_value, max_value):
+        raw = chat_config.get(key)
+        if raw is None:
+            return None
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return None
         return max(min_value, min(max_value, value))
 
-    config["temperature"] = clamp_float("temperature", 0.0, 2.0)
-    config["top_p"] = clamp_float("top_p", 0.0, 1.0)
-    config["presence_penalty"] = clamp_float("presence_penalty", -2.0, 2.0)
-    config["frequency_penalty"] = clamp_float("frequency_penalty", -2.0, 2.0)
+    config["temperature"] = optional_float("temperature", 0.0, 2.0)
+    config["top_p"] = optional_float("top_p", 0.0, 1.0)
+    config["presence_penalty"] = optional_float("presence_penalty", -2.0, 2.0)
+    config["frequency_penalty"] = optional_float("frequency_penalty", -2.0, 2.0)
 
     # Per-chat switch for the prompt-only time marker.  Defaults on, so an older
     # client that never sends the key keeps the previous always-on behaviour.
@@ -270,11 +277,12 @@ def parse_chat_config(chat_config):
 def default_chat_config():
     return {
         "model": "deepseek-v4-flash",
-        "max_tokens": 4000,
-        "temperature": 1.3,
-        "top_p": 0.9,
-        "presence_penalty": 0.0,
-        "frequency_penalty": 0.0,
+        # None = "let the model decide"; see parse_chat_config.
+        "max_tokens": None,
+        "temperature": None,
+        "top_p": None,
+        "presence_penalty": None,
+        "frequency_penalty": None,
         "time_awareness": True,
     }
 
@@ -660,19 +668,28 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
     provider_input_cap: int | None = None
     model_config_entry = get_model(chat_config.get("model"))
     if model_config_entry is not None:
-        requested_max_tokens = int(chat_config["max_tokens"])
+        requested_max_tokens = chat_config["max_tokens"]
+        # An unset max_tokens is not sent to the provider at all, so the budget
+        # only needs a number to reserve: fall back to the historical default
+        # output room, capped by the model's own ceiling.
+        reserved_max_tokens = (
+            min(int(model_config_entry.max_output_tokens), DEFAULT_MAX_TOKENS_RESERVATION)
+            if requested_max_tokens is None
+            else int(requested_max_tokens)
+        )
         context_budget = derive_per_turn_context_budget(
-            model_config_entry, requested_max_tokens=requested_max_tokens
+            model_config_entry, requested_max_tokens=reserved_max_tokens
         )
         clamped_max_tokens = int(context_budget["clamped_max_tokens"])
-        if clamped_max_tokens != requested_max_tokens:
-            logger.info(
-                "Clamping max_tokens %d -> %d for model %s (model output cap)",
-                requested_max_tokens,
-                clamped_max_tokens,
-                chat_config["model"],
-            )
-        chat_config["max_tokens"] = clamped_max_tokens
+        if requested_max_tokens is not None:
+            if clamped_max_tokens != requested_max_tokens:
+                logger.info(
+                    "Clamping max_tokens %d -> %d for model %s (model output cap)",
+                    requested_max_tokens,
+                    clamped_max_tokens,
+                    chat_config["model"],
+                )
+            chat_config["max_tokens"] = clamped_max_tokens
         context_window_soft_limit = int(context_budget["soft_token_limit"])
         provider_input_cap = int(context_budget["provider_input_cap"])
 
@@ -951,7 +968,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
         room_for_output = int(model_config_entry.context_length) - guard_input
         context_turn_metadata["input_cap"] = provider_input_cap
         context_turn_metadata["guard_input"] = guard_input
-        if int(chat_config["max_tokens"]) > room_for_output:
+        if chat_config["max_tokens"] is not None and int(chat_config["max_tokens"]) > room_for_output:
             previous_max_tokens = int(chat_config["max_tokens"])
             chat_config["max_tokens"] = max(1, room_for_output)
             context_turn_metadata["max_tokens_clamped"] = True

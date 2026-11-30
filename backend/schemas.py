@@ -66,11 +66,11 @@ class CharacterOut(BaseModel):
     avatar_picture: Optional[str] = None
     greetings: list[str] = []
     model: str = "deepseek-v4-flash"
-    temperature: float = 1.3
-    top_p: float = 0.9
-    max_tokens: int = 4000
-    presence_penalty: float = 0.0
-    frequency_penalty: float = 0.0
+    temperature: Optional[float] = None
+    top_p: Optional[float] = None
+    max_tokens: Optional[int] = None
+    presence_penalty: Optional[float] = None
+    frequency_penalty: Optional[float] = None
     interface_preference: str = "bubbles"
     time_awareness: bool = True
     created_time: Any

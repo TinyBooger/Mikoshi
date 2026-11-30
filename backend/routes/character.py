@@ -47,29 +47,63 @@ def derive_context_label(description: str) -> str:
 
 ALLOWED_INTERFACE_PREFERENCES = {"bubbles", "clean"}
 
+
+def parse_generation_param(raw: Optional[str], *, integer: bool = False):
+    """Translate a multipart generation-parameter field into a stored value.
+
+    ``None``/empty/``"default"`` all mean "let the model decide" and are stored
+    as NULL, which later keeps the parameter out of the provider request.
+    """
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text or text.lower() == "default":
+        return None
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        return None
+    return int(value) if integer else value
+
+
+def resolve_generation_param(raw: Optional[str], current, *, integer: bool = False):
+    """Update semantics: an absent field keeps the stored value untouched."""
+    if raw is None:
+        return current
+    return parse_generation_param(raw, integer=integer)
+
+
 def parse_character_chat_config(
     model: str,
-    temperature: float,
-    top_p: float,
-    max_tokens: int,
-    presence_penalty: float,
-    frequency_penalty: float,
+    temperature: Optional[float],
+    top_p: Optional[float],
+    max_tokens: Optional[int],
+    presence_penalty: Optional[float],
+    frequency_penalty: Optional[float],
     interface_preference: str = "bubbles",
     time_awareness: bool = True,
 ):
+    """Normalize the character's stored generation parameters.
+
+    ``None`` means "use the model's own default", so the value is stored as NULL
+    and later left out of the provider request entirely. Every provider and
+    model has a different default, so no concrete value can be substituted.
+    """
+
+    def clamp_optional(value, min_value, max_value):
+        if value is None:
+            return None
+        return max(min_value, min(max_value, float(value)))
+
     safe_model = model if model in ALLOWED_MODEL_IDS else "deepseek-v4-flash"
-    safe_temperature = max(0.0, min(2.0, float(temperature)))
-    safe_top_p = max(0.0, min(1.0, float(top_p)))
-    safe_presence_penalty = max(-2.0, min(2.0, float(presence_penalty)))
-    safe_frequency_penalty = max(-2.0, min(2.0, float(frequency_penalty)))
     safe_interface_preference = interface_preference if interface_preference in ALLOWED_INTERFACE_PREFERENCES else "bubbles"
     return {
         "model": safe_model,
-        "temperature": safe_temperature,
-        "top_p": safe_top_p,
-        "max_tokens": max(1, int(max_tokens)),
-        "presence_penalty": safe_presence_penalty,
-        "frequency_penalty": safe_frequency_penalty,
+        "temperature": clamp_optional(temperature, 0.0, 2.0),
+        "top_p": clamp_optional(top_p, 0.0, 1.0),
+        "max_tokens": None if max_tokens is None else max(1, int(max_tokens)),
+        "presence_penalty": clamp_optional(presence_penalty, -2.0, 2.0),
+        "frequency_penalty": clamp_optional(frequency_penalty, -2.0, 2.0),
         "interface_preference": safe_interface_preference,
         "time_awareness": bool(time_awareness),
     }
@@ -78,11 +112,11 @@ def parse_character_chat_config(
 def default_character_chat_config():
     return {
         "model": "deepseek-v4-flash",
-        "temperature": 1.3,
-        "top_p": 0.9,
-        "max_tokens": 4000,
-        "presence_penalty": 0.0,
-        "frequency_penalty": 0.0,
+        "temperature": None,
+        "top_p": None,
+        "max_tokens": None,
+        "presence_penalty": None,
+        "frequency_penalty": None,
         "interface_preference": "bubbles",
         "time_awareness": True,
     }
@@ -159,11 +193,11 @@ async def create_character(
     greetings: str = Form("[]"),
     sample_dialogue: str = Form(""),
     model: str = Form("deepseek-v4-flash"),
-    temperature: float = Form(1.3),
-    top_p: float = Form(0.9),
-    max_tokens: int = Form(4000),
-    presence_penalty: float = Form(0),
-    frequency_penalty: float = Form(0),
+    temperature: Optional[str] = Form(None),
+    top_p: Optional[str] = Form(None),
+    max_tokens: Optional[str] = Form(None),
+    presence_penalty: Optional[str] = Form(None),
+    frequency_penalty: Optional[str] = Form(None),
     interface_preference: str = Form("bubbles"),
     time_awareness: bool = Form(True),
     is_public: bool = Form(False),
@@ -236,11 +270,11 @@ async def create_character(
 
     chat_config = parse_character_chat_config(
         model=model,
-        temperature=temperature,
-        top_p=top_p,
-        max_tokens=max_tokens,
-        presence_penalty=presence_penalty,
-        frequency_penalty=frequency_penalty,
+        temperature=parse_generation_param(temperature),
+        top_p=parse_generation_param(top_p),
+        max_tokens=parse_generation_param(max_tokens, integer=True),
+        presence_penalty=parse_generation_param(presence_penalty),
+        frequency_penalty=parse_generation_param(frequency_penalty),
         interface_preference=interface_preference,
         time_awareness=time_awareness,
     )
@@ -385,11 +419,11 @@ async def update_character(
     greetings: str = Form("[]"),
     sample_dialogue: str = Form(""),
     model: str = Form("deepseek-v4-flash"),
-    temperature: Optional[float] = Form(None),
-    top_p: Optional[float] = Form(None),
-    max_tokens: Optional[int] = Form(None),
-    presence_penalty: Optional[float] = Form(None),
-    frequency_penalty: Optional[float] = Form(None),
+    temperature: Optional[str] = Form(None),
+    top_p: Optional[str] = Form(None),
+    max_tokens: Optional[str] = Form(None),
+    presence_penalty: Optional[str] = Form(None),
+    frequency_penalty: Optional[str] = Form(None),
     interface_preference: Optional[str] = Form(None),
     time_awareness: Optional[bool] = Form(None),
     is_public: Optional[bool] = Form(None),
@@ -464,11 +498,11 @@ async def update_character(
     char.context_label = context_label
     chat_config = parse_character_chat_config(
         model=model,
-        temperature=temperature if temperature is not None else char.temperature,
-        top_p=top_p if top_p is not None else char.top_p,
-        max_tokens=max_tokens if max_tokens is not None else char.max_tokens,
-        presence_penalty=presence_penalty if presence_penalty is not None else char.presence_penalty,
-        frequency_penalty=frequency_penalty if frequency_penalty is not None else char.frequency_penalty,
+        temperature=resolve_generation_param(temperature, char.temperature),
+        top_p=resolve_generation_param(top_p, char.top_p),
+        max_tokens=resolve_generation_param(max_tokens, char.max_tokens, integer=True),
+        presence_penalty=resolve_generation_param(presence_penalty, char.presence_penalty),
+        frequency_penalty=resolve_generation_param(frequency_penalty, char.frequency_penalty),
         interface_preference=interface_preference if interface_preference is not None else char.interface_preference,
         time_awareness=time_awareness if time_awareness is not None else char.time_awareness,
     )

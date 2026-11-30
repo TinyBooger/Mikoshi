@@ -23,10 +23,14 @@ import {
 } from '../utils/chatPageConstants';
 import {
   getTokenLimits,
-  clamp,
   normalizeTokenTierValue,
   normalizeChatModel,
 } from '../utils/chatConfigHelpers';
+import {
+  clampOptionalInteger,
+  clampOptionalParam,
+  isGenerationParamSet,
+} from '../utils/generationParams';
 import { getSelectedWallpaper } from '../utils/chatMessages';
 import { getChatDraftStorageKeys } from '../utils/chatDraftStorage';
 import { toChatHistoryMetadata } from '../utils/chatHistoryMetadata';
@@ -173,16 +177,20 @@ export default function ChatPage() {
   };
 
   const normalizeAdvancedChatConfig = (character) => {
-    if (!character) return DEFAULT_ADVANCED_CHAT_CONFIG;
+    if (!character) return { ...DEFAULT_ADVANCED_CHAT_CONFIG };
     const model = normalizeChatModel(character.model);
     const tokenLimits = getTokenLimits(model);
+    // A null generation parameter means "use the model's own default", so it is
+    // carried through untouched instead of being replaced by a fallback number.
     return {
       model,
-      temperature: clamp(character.temperature, 0, 2, DEFAULT_ADVANCED_CHAT_CONFIG.temperature),
-      top_p: clamp(character.top_p, 0, 1, DEFAULT_ADVANCED_CHAT_CONFIG.top_p),
-      max_tokens: normalizeTokenTierValue(model, clamp(character.max_tokens, tokenLimits.min, tokenLimits.max, tokenLimits.defaultValue)),
-      presence_penalty: clamp(character.presence_penalty, -2, 2, DEFAULT_ADVANCED_CHAT_CONFIG.presence_penalty),
-      frequency_penalty: clamp(character.frequency_penalty, -2, 2, DEFAULT_ADVANCED_CHAT_CONFIG.frequency_penalty),
+      temperature: clampOptionalParam(character.temperature, 0, 2),
+      top_p: clampOptionalParam(character.top_p, 0, 1),
+      max_tokens: isGenerationParamSet(character.max_tokens)
+        ? normalizeTokenTierValue(model, clampOptionalInteger(character.max_tokens, tokenLimits.min, tokenLimits.max))
+        : null,
+      presence_penalty: clampOptionalParam(character.presence_penalty, -2, 2),
+      frequency_penalty: clampOptionalParam(character.frequency_penalty, -2, 2),
       interface_preference: character.interface_preference === 'clean' ? 'clean' : 'bubbles',
       // Defaults to on, so anything other than an explicit `false` (null from an
       // older API response, undefined from a stale draft) means enabled.

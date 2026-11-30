@@ -20,7 +20,16 @@ import { EXAMPLE_MESSAGE_MAX_LENGTH, normalizeExampleMessage } from '../utils/ex
 import { parseCharacterCardFile } from '../utils/characterCardImport';
 
 import { AVAILABLE_MODEL_IDS } from '../utils/modelConfigs';
-import { getTokenLimits, getTokenTiers, normalizeTokenTierValue } from '../utils/chatConfigHelpers';
+import { getTokenTiers, normalizeTokenTierValue } from '../utils/chatConfigHelpers';
+import GenerationParamSlider from '../components/GenerationParamSlider';
+import {
+  GENERATION_PARAM_SPECS,
+  clampOptionalParam,
+  defaultGenerationParams,
+  formatParamValue,
+  hasGenerationParamOverride,
+  isGenerationParamSet,
+} from '../utils/generationParams';
 import ModelSelect from '../components/ModelSelect';
 import BanNotice from '../components/BanNotice';
 import { WALLPAPER_OPTIONS } from '../utils/chatPageConstants';
@@ -35,8 +44,21 @@ import presetFemale2 from '../assets/images/female_2.png';
 const migrateDraftCharData = (charData) => {
   if (!charData) return charData;
   const normalized = { ...charData, sample: normalizeExampleMessage(charData.sample) };
-  if ('description' in charData) return normalized;
-  const { persona = '', long_description: longDescription = '', ...rest } = normalized;
+  const withParams = {
+    ...normalized,
+    // Drafts written before generation params became optional can hold
+    // out-of-range numbers; re-clamp them and keep unset ones unset so they
+    // still mean "follow the model default".
+    temperature: clampOptionalParam(normalized.temperature, 0, 2),
+    top_p: clampOptionalParam(normalized.top_p, 0, 1),
+    presence_penalty: clampOptionalParam(normalized.presence_penalty, -2, 2),
+    frequency_penalty: clampOptionalParam(normalized.frequency_penalty, -2, 2),
+    max_tokens: isGenerationParamSet(normalized.max_tokens)
+      ? normalizeTokenTierValue(normalized.model, normalized.max_tokens)
+      : null,
+  };
+  if ('description' in charData) return withParams;
+  const { persona = '', long_description: longDescription = '', ...rest } = withParams;
   const merged = [persona, longDescription].filter(Boolean).join('\n\n');
   return { ...rest, description: merged.slice(0, 15000) };
 };
@@ -48,10 +70,11 @@ export default function CharacterFormPage() {
       ? modelName
       : DEFAULT_CHAT_CONFIG.model
   );
-  const clampValue = (value, min, max, fallback) => {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
-  };
+  const toLoadedMaxTokens = (modelName, rawValue) => (
+    isGenerationParamSet(rawValue)
+      ? normalizeTokenTierValue(modelName, rawValue)
+      : null
+  );
   const InfoHint = ({ text }) => {
     const [visible, setVisible] = useState(false);
     return (
@@ -86,11 +109,13 @@ export default function CharacterFormPage() {
   };
   const DEFAULT_CHAT_CONFIG = {
     model: 'deepseek-v4-flash',
-    temperature: 1.3,
-    top_p: 0.9,
-    max_tokens: 4096,
-    presence_penalty: 0,
-    frequency_penalty: 0,
+    // `null` = "use the model's own default": the parameter is left out of the
+    // request so the provider applies whatever that model ships with.
+    temperature: null,
+    top_p: null,
+    max_tokens: null,
+    presence_penalty: null,
+    frequency_penalty: null,
     interface_preference: 'bubbles',
     // Prompt-only local-time marker. On by default; Pro users can turn it off.
     time_awareness: true,
@@ -280,7 +305,6 @@ export default function CharacterFormPage() {
   const draftTimerRef = useRef(null);
   const draftRestoredRef = useRef(false);
   const [showDraftBanner, setShowDraftBanner] = useState(false);
-  const selectedTokenLimits = getTokenLimits(charData.model || DEFAULT_CHAT_CONFIG.model);
   const selectedTokenTiers = getTokenTiers(charData.model || DEFAULT_CHAT_CONFIG.model);
   const isAdvancedDescription = charData.description.trim().length > ADVANCED_DESCRIPTION_THRESHOLD;
 
@@ -401,11 +425,11 @@ export default function CharacterFormPage() {
               forked_from_creator_name: data.creator_name || null,
               forked_from_creator_profile_pic: data.creator_profile_pic || null,
               model: loadedModel,
-              temperature: clampValue(data.temperature, 0, 2, DEFAULT_CHAT_CONFIG.temperature),
-              top_p: clampValue(data.top_p, 0, 1, DEFAULT_CHAT_CONFIG.top_p),
-              max_tokens: normalizeTokenTierValue(loadedModel, data.max_tokens),
-              presence_penalty: clampValue(data.presence_penalty, -2, 2, DEFAULT_CHAT_CONFIG.presence_penalty),
-              frequency_penalty: clampValue(data.frequency_penalty, -2, 2, DEFAULT_CHAT_CONFIG.frequency_penalty),
+              temperature: clampOptionalParam(data.temperature, 0, 2),
+              top_p: clampOptionalParam(data.top_p, 0, 1),
+              max_tokens: toLoadedMaxTokens(loadedModel, data.max_tokens),
+              presence_penalty: clampOptionalParam(data.presence_penalty, -2, 2),
+              frequency_penalty: clampOptionalParam(data.frequency_penalty, -2, 2),
               interface_preference: data.interface_preference === 'clean' ? 'clean' : 'bubbles',
               // Defaults to on: only an explicit `false` reads as off, so a
               // character saved before this field existed stays time-aware.
@@ -427,11 +451,11 @@ export default function CharacterFormPage() {
               forked_from_id: data.forked_from_id || null,
               forked_from_name: data.forked_from_name || null,
               model: loadedModel,
-              temperature: clampValue(data.temperature, 0, 2, DEFAULT_CHAT_CONFIG.temperature),
-              top_p: clampValue(data.top_p, 0, 1, DEFAULT_CHAT_CONFIG.top_p),
-              max_tokens: normalizeTokenTierValue(loadedModel, data.max_tokens),
-              presence_penalty: clampValue(data.presence_penalty, -2, 2, DEFAULT_CHAT_CONFIG.presence_penalty),
-              frequency_penalty: clampValue(data.frequency_penalty, -2, 2, DEFAULT_CHAT_CONFIG.frequency_penalty),
+              temperature: clampOptionalParam(data.temperature, 0, 2),
+              top_p: clampOptionalParam(data.top_p, 0, 1),
+              max_tokens: toLoadedMaxTokens(loadedModel, data.max_tokens),
+              presence_penalty: clampOptionalParam(data.presence_penalty, -2, 2),
+              frequency_penalty: clampOptionalParam(data.frequency_penalty, -2, 2),
               interface_preference: data.interface_preference === 'clean' ? 'clean' : 'bubbles',
               time_awareness: data.time_awareness !== false,
               background: data.background ? JSON.stringify(data.background) : JSON.stringify({ type: 'preset', preset_id: 'none' }),
@@ -523,19 +547,24 @@ export default function CharacterFormPage() {
     }
   };
 
-  const updateConfig = (key, value, min, max, fallback) => {
-    const parsed = Number(value);
-    const nextValue = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
-    handleChange(key, nextValue);
+  const updateConfig = (key, value) => {
+    const { min, max } = GENERATION_PARAM_SPECS[key];
+    handleChange(key, clampOptionalParam(value, min, max));
+  };
+
+  // One button clears every sampling override at once so all parameters fall
+  // back to the selected model's own defaults.
+  const resetGenerationParams = () => {
+    setCharData(prev => ({ ...prev, ...defaultGenerationParams() }));
   };
 
   const handleModelChange = (nextModel) => {
-    const nextTokenLimits = getTokenLimits(nextModel);
     setCharData(prev => ({
       ...prev,
       model: nextModel,
-      // Reset to model default for predictable UX when switching models.
-      max_tokens: normalizeTokenTierValue(nextModel, nextTokenLimits.defaultValue),
+      // Output length follows the new model's own default: a tier picked for the
+      // previous model may exceed the new model's cap.
+      max_tokens: null,
     }));
   };
 
@@ -613,14 +642,22 @@ export default function CharacterFormPage() {
   formData.append("greetings", JSON.stringify(finalGreetings));
     formData.append("sample_dialogue", charData.sample);
     const finalModel = charData.model || DEFAULT_CHAT_CONFIG.model;
-  const finalTokenLimits = getTokenLimits(finalModel);
-  const safeMaxTokens = clampValue(charData.max_tokens, finalTokenLimits.min, finalTokenLimits.max, finalTokenLimits.defaultValue);
-  formData.append("model", finalModel);
-    formData.append("temperature", String(charData.temperature ?? DEFAULT_CHAT_CONFIG.temperature));
-    formData.append("top_p", String(charData.top_p ?? DEFAULT_CHAT_CONFIG.top_p));
-  formData.append("max_tokens", String(safeMaxTokens));
-    formData.append("presence_penalty", String(charData.presence_penalty ?? DEFAULT_CHAT_CONFIG.presence_penalty));
-    formData.append("frequency_penalty", String(charData.frequency_penalty ?? DEFAULT_CHAT_CONFIG.frequency_penalty));
+    formData.append("model", finalModel);
+    // "default" tells the backend to store NULL, meaning "no override: let the
+    // model use its own default" instead of freezing today's numbers in.
+    const appendGenerationParam = (field, value) => {
+      formData.append(field, isGenerationParamSet(value) ? String(value) : 'default');
+    };
+    appendGenerationParam("temperature", charData.temperature);
+    appendGenerationParam("top_p", charData.top_p);
+    appendGenerationParam("presence_penalty", charData.presence_penalty);
+    appendGenerationParam("frequency_penalty", charData.frequency_penalty);
+    appendGenerationParam(
+      "max_tokens",
+      isGenerationParamSet(charData.max_tokens)
+        ? normalizeTokenTierValue(finalModel, charData.max_tokens)
+        : null
+    );
     formData.append("interface_preference", String(charData.interface_preference === 'clean' ? 'clean' : 'bubbles'));
     formData.append("time_awareness", String(charData.time_awareness !== false));
     formData.append("is_public", String(!!charData.is_public));
@@ -1149,54 +1186,69 @@ export default function CharacterFormPage() {
             <div>
               {/* Sampling Config */}
               <div className="mb-4">
-                <label className="form-label fw-bold" style={{ color: '#232323', marginBottom: '0.75rem' }}>
-                  采样参数
-                </label>
+                <div className="d-flex align-items-center justify-content-between gap-3" style={{ marginBottom: '0.75rem' }}>
+                  <label className="form-label fw-bold" style={{ color: '#232323', marginBottom: 0 }}>
+                    采样参数
+                  </label>
+                  <button
+                    type="button"
+                    onClick={resetGenerationParams}
+                    disabled={!hasGenerationParamOverride(charData)}
+                    title="所有采样参数改回模型默认值（不向模型发送这些参数）"
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: hasGenerationParamOverride(charData) ? '#6b7280' : '#c4c8cf',
+                      fontSize: '0.82rem',
+                      padding: 0,
+                      cursor: hasGenerationParamOverride(charData) ? 'pointer' : 'default',
+                      textDecoration: hasGenerationParamOverride(charData) ? 'underline' : 'none',
+                    }}
+                  >
+                    默认
+                  </button>
+                </div>
                 <div className="p-3" style={{ background: '#f8f9fa', borderRadius: '12px', border: '1px solid #e9ecef' }}>
-                  <div className="mb-3">
-                    <label className="form-label" style={{ fontSize: '0.9rem' }}>
-                      温度: {charData.temperature ?? DEFAULT_CHAT_CONFIG.temperature}
-                      <InfoHint text={'控制随机性。值越低越稳定可预测；值越高越有创意和变化。'} />
-                    </label>
-                    <input
-                      type="range"
-                      min="0"
-                      max="2"
-                      step="0.1"
-                      className="form-range"
-                      value={charData.temperature ?? DEFAULT_CHAT_CONFIG.temperature}
-                      onChange={e => updateConfig('temperature', e.target.value, 0, 2, DEFAULT_CHAT_CONFIG.temperature)}
-                    />
-                  </div>
+                  <GenerationParamSlider
+                    className="mb-3"
+                    label="温度"
+                    labelClassName="form-label"
+                    labelStyle={{ fontSize: '0.9rem' }}
+                    inputClassName="form-range"
+                    hint={<InfoHint text={'控制随机性。值越低越稳定可预测；值越高越有创意和变化。'} />}
+                    {...GENERATION_PARAM_SPECS.temperature}
+                    value={charData.temperature}
+                    onChange={next => updateConfig('temperature', next)}
+                  />
 
-                  <div className="mb-3">
-                    <label className="form-label" style={{ fontSize: '0.9rem' }}>
-                      Top P: {charData.top_p ?? DEFAULT_CHAT_CONFIG.top_p}
-                      <InfoHint text={'核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。'} />
-                    </label>
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      className="form-range"
-                      value={charData.top_p ?? DEFAULT_CHAT_CONFIG.top_p}
-                      onChange={e => updateConfig('top_p', e.target.value, 0, 1, DEFAULT_CHAT_CONFIG.top_p)}
-                    />
-                  </div>
+                  <GenerationParamSlider
+                    className="mb-3"
+                    label="Top P"
+                    labelClassName="form-label"
+                    labelStyle={{ fontSize: '0.9rem' }}
+                    inputClassName="form-range"
+                    hint={<InfoHint text={'核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。'} />}
+                    {...GENERATION_PARAM_SPECS.top_p}
+                    value={charData.top_p}
+                    onChange={next => updateConfig('top_p', next)}
+                  />
 
                   <div className="row g-3">
                     <div className="col-md-4">
                       <label className="form-label" style={{ fontSize: '0.9rem' }}>
-                        最大输出 Token: {charData.max_tokens ?? selectedTokenLimits.defaultValue}
-                        <InfoHint text={'单次回复的最大长度。默认 4096 tokens（最大 8192）。'} />
+                        最大输出 Token: {formatParamValue(charData.max_tokens)}
+                        <InfoHint text={'单次回复的最大长度。留空则使用模型自身默认值。'} />
                       </label>
                       <select
                         className="form-select"
-                        value={normalizeTokenTierValue(charData.model || DEFAULT_CHAT_CONFIG.model, charData.max_tokens ?? selectedTokenLimits.defaultValue)}
-                        onChange={e => handleChange('max_tokens', Number(e.target.value))}
+                        value={isGenerationParamSet(charData.max_tokens) ? charData.max_tokens : 'default'}
+                        onChange={e => handleChange(
+                          'max_tokens',
+                          e.target.value === 'default' ? null : Number(e.target.value)
+                        )}
                         style={{ borderRadius: 12 }}
                       >
+                        <option value="default">跟随模型默认</option>
                         {selectedTokenTiers.map(tier => (
                           <option key={tier.value} value={tier.value}>
                             {tier.label} ({tier.value})
@@ -1205,35 +1257,32 @@ export default function CharacterFormPage() {
                       </select>
                     </div>
                     <div className="col-md-4">
-                      <label className="form-label" style={{ fontSize: '0.9rem' }}>
-                        存在惩罚: {charData.presence_penalty ?? DEFAULT_CHAT_CONFIG.presence_penalty}
-                        <InfoHint text={'鼓励引入新内容。值越高，越不容易反复围绕同一主题。'} />
-                      </label>
-                      <input
-                        type="range"
-                        min="-2"
-                        max="2"
-                        step="0.1"
-                        className="form-range"
-                        value={charData.presence_penalty ?? DEFAULT_CHAT_CONFIG.presence_penalty}
-                        onChange={e => updateConfig('presence_penalty', e.target.value, -2, 2, DEFAULT_CHAT_CONFIG.presence_penalty)}
+                      <GenerationParamSlider
+                        label="存在惩罚"
+                        labelClassName="form-label"
+                        labelStyle={{ fontSize: '0.9rem' }}
+                        inputClassName="form-range"
+                        hint={<InfoHint text={'鼓励引入新内容。值越高，越不容易反复围绕同一主题。'} />}
+                        {...GENERATION_PARAM_SPECS.presence_penalty}
+                        value={charData.presence_penalty}
+                        onChange={next => updateConfig('presence_penalty', next)}
                       />
                     </div>
                     <div className="col-md-4">
-                      <label className="form-label" style={{ fontSize: '0.9rem' }}>
-                        频率惩罚: {charData.frequency_penalty ?? DEFAULT_CHAT_CONFIG.frequency_penalty}
-                        <InfoHint text={'抑制重复用词。值越高，越能减少词语和句式重复。'} />
-                      </label>
-                      <input
-                        type="range"
-                        min="-2"
-                        max="2"
-                        step="0.1"
-                        className="form-range"
-                        value={charData.frequency_penalty ?? DEFAULT_CHAT_CONFIG.frequency_penalty}
-                        onChange={e => updateConfig('frequency_penalty', e.target.value, -2, 2, DEFAULT_CHAT_CONFIG.frequency_penalty)}
+                      <GenerationParamSlider
+                        label="频率惩罚"
+                        labelClassName="form-label"
+                        labelStyle={{ fontSize: '0.9rem' }}
+                        inputClassName="form-range"
+                        hint={<InfoHint text={'抑制重复用词。值越高，越能减少词语和句式重复。'} />}
+                        {...GENERATION_PARAM_SPECS.frequency_penalty}
+                        value={charData.frequency_penalty}
+                        onChange={next => updateConfig('frequency_penalty', next)}
                       />
                     </div>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#6b7280', marginTop: '0.75rem' }}>
+                    未设置的参数不会发送给模型，由模型自身的默认配置决定。
                   </div>
                 </div>
               </div>

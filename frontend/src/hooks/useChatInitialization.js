@@ -289,8 +289,11 @@ export function useChatInitialization({
                 if (Object.keys(delta).length > 0) {
                   setAdvancedChatConfig(prev => {
                     const merged = { ...prev };
+                    // A stored `null` is a real choice: "use the model's default".
+                    // Only an absent/undefined key falls back to the character's
+                    // value, otherwise a cleared parameter could never stay cleared.
                     for (const [key, value] of Object.entries(delta)) {
-                      if (value !== undefined && value !== null) merged[key] = value;
+                      if (value !== undefined) merged[key] = value;
                     }
                     return merged;
                   });
@@ -601,8 +604,9 @@ export function useChatInitialization({
           // Drop the retired context_window_tier key from historical deltas.
           delete delta.context_window_tier;
           const merged = { ...defaults };
+          // A stored `null` is a real choice: "use the model's default".
           for (const [key, value] of Object.entries(delta)) {
-            if (value !== undefined && value !== null) merged[key] = value;
+            if (value !== undefined) merged[key] = value;
           }
           setAdvancedChatConfig(merged);
         }).catch(() => {

@@ -354,6 +354,13 @@ def get_model(model_id: str) -> Optional[ModelConfig]:
     return _MODEL_BY_ID.get(model_id)
 
 
+# Output room reserved by the per-turn context budget when the caller leaves
+# ``max_tokens`` unset — the request then carries no length limit at all and the
+# provider applies its own. Matches the historical hardcoded default so the
+# budget of an unset request is unchanged.
+DEFAULT_MAX_TOKENS_RESERVATION = 4000
+
+
 def derive_per_turn_context_budget(
     model_config: ModelConfig, *, requested_max_tokens: int
 ) -> Dict[str, int]:

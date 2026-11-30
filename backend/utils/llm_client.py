@@ -81,26 +81,39 @@ def _log_thinking_policy_once(model, extra_body):
 async def stream_chat_completion_with_config(
     messages,
     model="deepseek-v4-flash",
-    max_tokens=4000,
-    temperature=1.3,
-    top_p=0.9,
-    presence_penalty=0,
-    frequency_penalty=0,
+    max_tokens=None,
+    temperature=None,
+    top_p=None,
+    presence_penalty=None,
+    frequency_penalty=None,
 ):
+    """Stream a completion, sending only the generation parameters that are set.
+
+    A ``None`` parameter is left out of the request entirely so the provider
+    falls back to that model's own default — sending ``None`` would be
+    serialized (and rejected) instead.
+    """
     selected_client = _get_client_for_model(model)
     extra_body = _thinking_off_extra_body(model)
     _log_thinking_policy_once(model, extra_body)
+    generation_params = {
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "top_p": top_p,
+        "presence_penalty": presence_penalty,
+        "frequency_penalty": frequency_penalty,
+    }
     stream = await selected_client.chat.completions.create(
         model=model,
         messages=messages,
-        max_tokens=max_tokens,
-        temperature=temperature,
-        top_p=top_p,
-        presence_penalty=presence_penalty,
-        frequency_penalty=frequency_penalty,
         stream=True,
         stream_options={"include_usage": True},
         extra_body=extra_body,
+        **{
+            key: value
+            for key, value in generation_params.items()
+            if value is not None
+        },
     )
 
     async for chunk in stream:

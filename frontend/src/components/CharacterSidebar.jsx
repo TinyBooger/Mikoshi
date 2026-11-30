@@ -6,7 +6,9 @@ import { useToast } from './ToastProvider';
 import InfoCard from './InfoCard';
 import ContentReportModal from './ContentReportModal';
 import { AVAILABLE_MODEL_IDS } from '../utils/modelConfigs';
-import { getTokenLimits, getTokenTiers, normalizeTokenTierValue } from '../utils/chatConfigHelpers';
+import { getTokenTiers, normalizeTokenTierValue } from '../utils/chatConfigHelpers';
+import GenerationParamSlider from './GenerationParamSlider';
+import { GENERATION_PARAM_SPECS, clampOptionalParam, defaultGenerationParams, formatParamValue, hasGenerationParamOverride, isGenerationParamSet } from '../utils/generationParams';
 import ModelSelect from './ModelSelect';
 import { SIDEBAR_WIDTH, SIDEBAR_BORDER_WIDTH } from '../constants/layout';
 import { WALLPAPER_OPTIONS } from '../utils/chatPageConstants';
@@ -225,20 +227,24 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
     setLastSavedConfig(JSON.parse(JSON.stringify(advancedChatConfig)));
     onSaveAdvancedChatConfig();
   };
-  const selectedTokenLimits = getTokenLimits(advancedChatConfig?.model || 'deepseek-v4-flash');
   const selectedTokenTiers = getTokenTiers(advancedChatConfig?.model || 'deepseek-v4-flash');
 
-  const updateConfig = (key, value, min, max, fallback) => {
-    const parsed = Number(value);
-    const nextValue = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
-    setAdvancedChatConfig((prev) => ({ ...prev, [key]: nextValue }));
+  const updateConfig = (key, value) => {
+    const { min, max } = GENERATION_PARAM_SPECS[key];
+    setAdvancedChatConfig((prev) => ({ ...prev, [key]: clampOptionalParam(value, min, max) }));
+  };
+  // Single reset for the whole sampling block: every parameter returns to the
+  // model's own default and is left out of the request.
+  const resetGenerationParams = () => {
+    setAdvancedChatConfig((prev) => ({ ...prev, ...defaultGenerationParams() }));
   };
   const handleModelChange = (nextModel) => {
-    const nextTokenLimits = getTokenLimits(nextModel);
     setAdvancedChatConfig((prev) => ({
       ...prev,
       model: nextModel,
-      max_tokens: normalizeTokenTierValue(nextModel, nextTokenLimits.defaultValue),
+      // Output length follows the new model's own default; the previous tier
+      // may exceed the new model's cap.
+      max_tokens: null,
     }));
   };
   const InfoHint = ({ text }) => {
@@ -1273,48 +1279,63 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                 padding: '0.9rem',
                 border: '1px solid rgba(24, 25, 26, 0.08)',
               }}>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#444', marginBottom: 10 }}>
-                  采样参数
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+                  <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#444' }}>
+                    采样参数
+                  </span>
+                  <button
+                    type="button"
+                    onClick={resetGenerationParams}
+                    disabled={!hasGenerationParamOverride(advancedChatConfig)}
+                    title="所有采样参数改回模型默认值（不向模型发送这些参数）"
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: hasGenerationParamOverride(advancedChatConfig) ? '#6b7280' : '#c4c8cf',
+                      fontSize: '0.76rem',
+                      padding: 0,
+                      cursor: hasGenerationParamOverride(advancedChatConfig) ? 'pointer' : 'default',
+                      textDecoration: hasGenerationParamOverride(advancedChatConfig) ? 'underline' : 'none',
+                    }}
+                  >
+                    默认
+                  </button>
                 </div>
 
-                <label style={{ fontSize: '0.76rem', color: '#666', display: 'block', marginBottom: 4 }}>
-                  温度: {advancedChatConfig?.temperature ?? 1.3}
-                  <InfoHint text="控制随机性。值越低越稳定可预测；值越高越有创意和变化。" />
-                </label>
-                <input
-                  type="range"
-                  min="0"
-                  max="2"
-                  step="0.1"
-                  value={advancedChatConfig?.temperature ?? 1.3}
-                  onChange={(e) => updateConfig('temperature', e.target.value, 0, 2, 1.3)}
-                  style={{ width: '100%', marginBottom: 10 }}
+                <GenerationParamSlider
+                  label="温度"
+                  hint={<InfoHint text="控制随机性。值越低越稳定可预测；值越高越有创意和变化。默认跟随所选模型自身的配置。" />}
+                  {...GENERATION_PARAM_SPECS.temperature}
+                  value={advancedChatConfig?.temperature}
+                  onChange={(next) => updateConfig('temperature', next)}
+                  className="mb-3"
+                  labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
+                />
+
+                <GenerationParamSlider
+                  label="Top P"
+                  hint={<InfoHint text="核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。默认跟随所选模型自身的配置。" />}
+                  {...GENERATION_PARAM_SPECS.top_p}
+                  value={advancedChatConfig?.top_p}
+                  onChange={(next) => updateConfig('top_p', next)}
+                  className="mb-3"
+                  labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
                 />
 
                 <label style={{ fontSize: '0.76rem', color: '#666', display: 'block', marginBottom: 4 }}>
-                  Top P: {advancedChatConfig?.top_p ?? 0.9}
-                  <InfoHint text="核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。" />
-                </label>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={advancedChatConfig?.top_p ?? 0.9}
-                  onChange={(e) => updateConfig('top_p', e.target.value, 0, 1, 0.9)}
-                  style={{ width: '100%', marginBottom: 10 }}
-                />
-
-                <label style={{ fontSize: '0.76rem', color: '#666', display: 'block', marginBottom: 4 }}>
-                  最大输出 Token: {advancedChatConfig?.max_tokens ?? selectedTokenLimits.defaultValue}
-                  <InfoHint text="单次回复的最大长度。默认 4096 tokens（最大 8192）。" />
+                  最大输出 Token: {formatParamValue(advancedChatConfig?.max_tokens)}
+                  <InfoHint text="单次回复的最大长度。默认跟随所选模型自身的配置，选择具体档位才会限制长度。" />
                 </label>
                 <select
                   className="form-select form-select-sm"
-                  value={normalizeTokenTierValue(advancedChatConfig?.model || 'deepseek-v4-flash', advancedChatConfig?.max_tokens ?? selectedTokenLimits.defaultValue)}
-                  onChange={(e) => setAdvancedChatConfig((prev) => ({ ...prev, max_tokens: Number(e.target.value) }))}
+                  value={isGenerationParamSet(advancedChatConfig?.max_tokens) ? normalizeTokenTierValue(advancedChatConfig?.model || 'deepseek-v4-flash', advancedChatConfig?.max_tokens) : 'default'}
+                  onChange={(e) => setAdvancedChatConfig((prev) => ({
+                    ...prev,
+                    max_tokens: e.target.value === 'default' ? null : Number(e.target.value),
+                  }))}
                   style={{ marginBottom: 10, borderRadius: 8 }}
                 >
+                  <option value="default">跟随模型默认</option>
                   {selectedTokenTiers.map((tier) => (
                     <option key={tier.value} value={tier.value}>
                       {tier.label} ({tier.value})
@@ -1322,38 +1343,30 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                   ))}
                 </select>
 
-                <label style={{ fontSize: '0.76rem', color: '#666', display: 'block', marginBottom: 4 }}>
-                  存在惩罚: {advancedChatConfig?.presence_penalty ?? 0}
-                  <InfoHint text="鼓励引入新内容。值越高，越不容易反复围绕同一主题。" />
-                </label>
-                <input
-                  type="range"
-                  min="-2"
-                  max="2"
-                  step="0.1"
-                  value={advancedChatConfig?.presence_penalty ?? 0}
-                  onChange={(e) => updateConfig('presence_penalty', e.target.value, -2, 2, 0)}
-                  className="form-range"
-                  style={{ width: '100%', marginBottom: 10 }}
+                <GenerationParamSlider
+                  label="存在惩罚"
+                  hint={<InfoHint text="鼓励引入新内容。值越高，越不容易反复围绕同一主题。默认跟随所选模型自身的配置。" />}
+                  {...GENERATION_PARAM_SPECS.presence_penalty}
+                  value={advancedChatConfig?.presence_penalty}
+                  onChange={(next) => updateConfig('presence_penalty', next)}
+                  className="mb-3"
+                  labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
+                  inputClassName="form-range"
                 />
 
-                <label style={{ fontSize: '0.76rem', color: '#666', display: 'block', marginBottom: 4 }}>
-                  频率惩罚: {advancedChatConfig?.frequency_penalty ?? 0}
-                  <InfoHint text="抑制重复用词。值越高，越能减少词语和句式重复。" />
-                </label>
-                <input
-                  type="range"
-                  min="-2"
-                  max="2"
-                  step="0.1"
-                  value={advancedChatConfig?.frequency_penalty ?? 0}
-                  onChange={(e) => updateConfig('frequency_penalty', e.target.value, -2, 2, 0)}
-                  className="form-range"
-                  style={{ width: '100%', marginBottom: 8 }}
+                <GenerationParamSlider
+                  label="频率惩罚"
+                  hint={<InfoHint text="抑制重复用词。值越高，越能减少词语和句式重复。默认跟随所选模型自身的配置。" />}
+                  {...GENERATION_PARAM_SPECS.frequency_penalty}
+                  value={advancedChatConfig?.frequency_penalty}
+                  onChange={(next) => updateConfig('frequency_penalty', next)}
+                  className="mb-3"
+                  labelStyle={{ fontSize: '0.76rem', color: '#666', marginBottom: 4 }}
+                  inputClassName="form-range"
                 />
 
                 <div style={{ fontSize: '0.72rem', color: '#888', lineHeight: 1.4 }}>
-                  修改后会立即用于当前聊天请求。
+                  未设置的参数不会发送给模型，由模型按自身默认值生成。修改后会立即用于当前聊天请求。
                 </div>
               </div>
 
