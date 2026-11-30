@@ -86,6 +86,9 @@ export default function ChatPage() {
   // Non-null while a JSONL import is in flight; the overlay blocks the chat UI.
   const [chatImportProgress, setChatImportProgress] = useState(null);
   const abortControllerRef = useRef(null);
+  // Set once the send hook is created; lets the unmount cleanup stop an
+  // in-flight generation the same way the stop button does.
+  const abortChatTurnRef = useRef(null);
   const [creditLimits, setCreditLimits] = useState(null);
   const { hasLiked, setHasLiked, likeEntity, unlikeEntity } = useLikeEntity({ sessionToken, setLikes });
   const [showChatHistory, setShowChatHistory] = useState(false);
@@ -209,7 +212,7 @@ export default function ChatPage() {
 
   useEffect(() => {
     return () => {
-      abortControllerRef.current?.abort();
+      abortChatTurnRef.current?.();
     };
   }, []);
 
@@ -457,7 +460,11 @@ export default function ChatPage() {
   // ---- Streaming send pipeline ----
   // Owns the abort controller, the SSE reader and the generation-token guard
   // that discards events from superseded turns.
-  const { sendChatTurn: sendChatTurnImplementation, handleSend: handleSendImplementation } = useChatSend({
+  const {
+    sendChatTurn: sendChatTurnImplementation,
+    handleSend: handleSendImplementation,
+    abortChatTurn: abortChatTurnImplementation,
+  } = useChatSend({
     sessionToken,
     toast,
     refreshUserData,
@@ -486,8 +493,11 @@ export default function ChatPage() {
   handleSendRef.current = handleSendImplementation;
   const handleSendMessage = useCallback((event) => handleSendRef.current(event), []);
 
+  abortChatTurnRef.current = abortChatTurnImplementation;
+  // Aborting the fetch closes the stream, which is what makes the server stop
+  // generating and keep the partial reply.
   const handleAbortSend = useCallback(() => {
-    abortControllerRef.current?.abort();
+    abortChatTurnRef.current?.();
   }, []);
 
   // ---- Message editing, forking and branch switching ----

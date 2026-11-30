@@ -1,6 +1,8 @@
-from openai import AsyncOpenAI
 import logging
 import os
+
+import anyio
+from openai import AsyncOpenAI
 
 from model_configs import PROVIDER_DEEPSEEK, get_model
 
@@ -133,15 +135,30 @@ async def stream_chat_completion_with_config(
         **{key: generation_params[key] for key in generation_params if key in requested},
     )
 
-    async for chunk in stream:
-        chunk_usage = getattr(chunk, "usage", None)
-        if chunk_usage is not None:
-            yield {"type": "usage", "usage": chunk_usage}
+    try:
+        async for chunk in stream:
+            chunk_usage = getattr(chunk, "usage", None)
+            if chunk_usage is not None:
+                yield {"type": "usage", "usage": chunk_usage}
 
-        choices = getattr(chunk, "choices", None) or []
-        if not choices:
-            continue
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                continue
 
-        content = getattr(choices[0].delta, "content", None)
-        if content is not None:
-            yield {"type": "delta", "content": content}
+            content = getattr(choices[0].delta, "content", None)
+            if content is not None:
+                yield {"type": "delta", "content": content}
+    finally:
+        # Close the provider stream whether iteration finished, raised, or this
+        # generator was closed/cancelled mid-stream (client disconnect), so the
+        # provider stops generating a reply nobody will receive.
+        #
+        # Starlette cancels the response through an anyio cancel scope, and
+        # anyio cancellation is level-triggered: a bare await here raises
+        # CancelledError again immediately and abandons the close. The shielded
+        # scope is the one thing that must still complete.
+        with anyio.CancelScope(shield=True):
+            try:
+                await stream.close()
+            except Exception:
+                logger.debug("Provider stream close failed", exc_info=True)

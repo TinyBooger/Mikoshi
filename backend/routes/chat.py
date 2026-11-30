@@ -48,10 +48,12 @@ import uuid
 import json
 import os
 import re
+import asyncio
 import logging
 import tempfile
 import threading
 import time
+from typing import Callable
 from functools import partial
 from datetime import datetime, UTC
 
@@ -62,6 +64,7 @@ from utils.message_limit import can_send_user_message, increment_user_message_co
 from utils.context_window import (
     DEFAULT_SOFT_TOKEN_LIMIT,
     HISTORY_TOKEN_BUDGET,
+    estimate_reply_tokens,
     estimate_request_input_tokens,
     prepare_context_request,
     trim_oldest_context_for_fallback,
@@ -123,6 +126,156 @@ async def _run_context_stage(func, /, *args, **kwargs):
 
 def _normalize_error_code(value) -> str:
     return str(value or "").lower().replace("_", "")
+
+
+async def _client_disconnected(request: Request) -> bool:
+    """Whether the client has closed the response stream.
+
+    Starlette peeks at the receive channel without blocking, so this is safe to
+    call once per chunk. A closed or already-consumed channel raises, which for
+    our purposes simply means "keep streaming and let the server cancel us".
+    """
+    try:
+        return await request.is_disconnected()
+    except Exception:
+        return False
+
+
+def _estimate_partial_usage(
+    reply: str,
+    response_usage: dict[str, int],
+    prompt_tokens_estimate: int,
+) -> dict[str, int]:
+    """Usage to bill for a turn that was cut short.
+
+    The provider's ``usage`` event only arrives at the end of a stream, so an
+    interrupted turn usually has none. Fall back to the estimator the
+    context-window guard already uses (~1 token per English word, 0.75 per Han
+    character, 1 per 6 other characters) and to the request estimate for the
+    prompt side. Anything the provider did report is kept as-is.
+    """
+    usage = dict(response_usage or {})
+    prompt_tokens = int(usage.get("prompt_tokens") or 0)
+    completion_tokens = int(usage.get("completion_tokens") or 0)
+    total_tokens = int(usage.get("total_tokens") or 0)
+    if completion_tokens <= 0:
+        completion_tokens = estimate_reply_tokens(reply)
+    if prompt_tokens <= 0:
+        prompt_tokens = prompt_tokens_estimate
+    if total_tokens <= 0:
+        total_tokens = prompt_tokens + completion_tokens
+    return {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
+    }
+
+
+def _keep_interrupted_turn(
+    db_session: Session,
+    *,
+    user_id: str,
+    usage: dict[str, int],
+    model: str,
+    is_user_request: bool,
+    source_order_no: str | None,
+    character_id: int | None,
+    persist_turn: Callable[[Session], None] | None,
+) -> float | None:
+    """Charge for a partial reply and store it as the assistant message.
+
+    Returns the credit charged, or ``None`` when the charge was refused (or the
+    user is gone). Session ownership stays with the caller.
+    """
+    session_user = db_session.query(User).filter(User.id == user_id).first()
+    if not session_user:
+        return None
+    increment_user_message_count(session_user, db_session, is_user_request)
+    credit_amount = usage_to_credits(usage, model)
+    usage_result = apply_credit_usage_with_wallet(
+        db_session,
+        user=session_user,
+        usage=usage,
+        source="chat_stream",
+        source_order_no=source_order_no,
+        metadata={"stream": True, "interrupted": True, "character_id": character_id},
+        credit_amount=credit_amount,
+    )
+    if not usage_result.get("success"):
+        db_session.rollback()
+        return None
+    if persist_turn is not None:
+        persist_turn(db_session)
+    db_session.commit()
+    return credit_amount
+
+
+class _TurnSettlement:
+    """One-shot gate so a turn is billed and stored at most once.
+
+    A disconnect can reach the stream generator through several routes (the
+    disconnect flag, task cancellation, or the generator being closed because
+    the final ``done`` send failed), and every route runs the same cleanup. The
+    gate makes the second cleanup a no-op instead of a second charge and a
+    duplicated assistant message.
+    """
+
+    __slots__ = ("_settled",)
+
+    def __init__(self) -> None:
+        self._settled = False
+
+    @property
+    def settled(self) -> bool:
+        return self._settled
+
+    def claim(self) -> bool:
+        if self._settled:
+            return False
+        self._settled = True
+        return True
+
+
+def _settle_interrupted_turn(
+    *,
+    settlement: _TurnSettlement,
+    reply: str,
+    usage: dict[str, int],
+    user_id: str,
+    model: str,
+    is_user_request: bool,
+    source_order_no: str | None,
+    character_id: int | None,
+    fallback_session: Session,
+    persist_turn: Callable[[Session], None] | None,
+    session_factory: Callable[[], Session] = SessionLocal,
+) -> float | None:
+    """Bill and store the part of a reply generated before the client left.
+
+    Returns the credit charged, or ``None`` when nothing was chargeable: the
+    turn already settled elsewhere, the client left before any text existed, or
+    the charge was refused.
+    """
+    if not settlement.claim():
+        return None
+    if not reply.strip():
+        return None
+    # Only character chats have a transcript to write, as on the happy path.
+    db_session = session_factory() if character_id else fallback_session
+    try:
+        return _keep_interrupted_turn(
+            db_session,
+            user_id=user_id,
+            usage=usage,
+            model=model,
+            is_user_request=is_user_request,
+            source_order_no=source_order_no,
+            character_id=character_id,
+            persist_turn=persist_turn if character_id else None,
+        )
+    finally:
+        if character_id:
+            db_session.close()
 
 
 def _is_content_moderation_error(exc: Exception) -> bool:
@@ -1000,11 +1153,100 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
         current_credit_limit_info = credit_limit_info
         saved_chat_metadata = None
         chunk_count = 0
+        client_gone = False
+        settlement = _TurnSettlement()
         response_usage = {
             "prompt_tokens": 0,
             "completion_tokens": 0,
             "total_tokens": 0,
         }
+
+        def _charge_and_persist_partial_reply(reason: str) -> None:
+            """Keep and bill the part of the reply generated before the client left.
+
+            Runs once the client is gone, so it must not ``yield`` and must not
+            ``await``: a GeneratorExit handler cannot await, and a cancelled task
+            cannot finish one, while synchronous DB work always reaches the end.
+            Calling it twice is harmless — the settlement gate ignores the second
+            call.
+            """
+            if settlement.settled:
+                return
+
+            partial_usage = _estimate_partial_usage(accumulated_reply, response_usage, est_tokens)
+            logger.info(
+                "Chat stream stopped by client disconnect | user=%s | chat=%s | model=%s | reason=%s | chars=%d | chunks=%d | prompt_tokens=%d | completion_tokens=%d",
+                current_user.id,
+                chat_id or "none",
+                chat_config["model"],
+                reason,
+                len(accumulated_reply),
+                chunk_count,
+                partial_usage["prompt_tokens"],
+                partial_usage["completion_tokens"],
+            )
+
+            def _persist_partial_turn(session: Session) -> None:
+                _persist_chat_history_turn(
+                    session,
+                    current_user_id=current_user.id,
+                    chat_id=chat_id,
+                    existing_entry=existing_entry,
+                    character_id=character_id,
+                    scene_id=scene_id,
+                    persona_id=persona_id,
+                    full_messages=full_messages,
+                    reply=accumulated_reply,
+                    response_usage=partial_usage,
+                    requested_branch_id=branch_id,
+                    fork_from_message_id=fork_from_message_id,
+                    assistant_message_id=assistant_message_id,
+                    base_message_count=base_message_count,
+                    stored_turn_message=(
+                        turn_message
+                        if history_mode == "stored_branch" and not fork_from_message_id
+                        else None
+                    ),
+                    fork_message=fork_message,
+                )
+
+            try:
+                credit_amount = _settle_interrupted_turn(
+                    settlement=settlement,
+                    reply=accumulated_reply,
+                    usage=partial_usage,
+                    user_id=current_user.id,
+                    model=chat_config["model"],
+                    is_user_request=limit_check["is_user_request"],
+                    source_order_no=chat_id,
+                    character_id=character_id,
+                    fallback_session=db,
+                    persist_turn=_persist_partial_turn,
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to keep interrupted chat turn | user=%s | chat=%s",
+                    current_user.id,
+                    chat_id or "none",
+                )
+                return
+
+            if credit_amount is None:
+                if accumulated_reply.strip():
+                    logger.warning(
+                        "Interrupted turn not billed or stored | user=%s | chat=%s | chars=%d",
+                        current_user.id,
+                        chat_id or "none",
+                        len(accumulated_reply),
+                    )
+                return
+            logger.info(
+                "Partial reply kept | user=%s | chat=%s | chars=%d | credit=%.4f",
+                current_user.id,
+                chat_id or "none",
+                len(accumulated_reply),
+                credit_amount,
+            )
 
         # --- upstream bucket (per-model RPM pacing) ---
         upstream_granted = await acquire_upstream(
@@ -1057,7 +1299,21 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                 # Send each chunk as SSE
                 yield f"data: {json.dumps({'chunk': chunk})}\n\n"
 
+                # An aborted fetch closes this connection; notice it before
+                # asking the provider for another chunk.
+                if await _client_disconnected(request):
+                    client_gone = True
+                    break
+
+            if client_gone:
+                _charge_and_persist_partial_reply("client_disconnect")
+                return
+
             # After streaming completes, save to database
+            # The turn finished on its own, so claim it here: a disconnect that
+            # only shows up after the final `done` yield reaches the generator
+            # as a close/cancel, and must not bill and store the turn again.
+            settlement.claim()
             stream_credit_amount = usage_to_credits(response_usage, chat_config["model"])
             logger.info(
                 "💬 Stream credit | user=%s | chat=%s | model=%s | prompt_tokens=%d | completion_tokens=%d | total_tokens=%d | credit=%.4f | has_character=%s",
@@ -1212,7 +1468,16 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                 done_payload['branch_id'] = saved_chat_metadata["active_branch_id"]
             yield f"data: {json.dumps(done_payload)}\n\n"
 
+        except (asyncio.CancelledError, GeneratorExit):
+            # The server cancels the body generator instead of the disconnect
+            # flag flipping (e.g. the ASGI server tore the connection down), so
+            # keep whatever was generated. No await is allowed here: a
+            # GeneratorExit handler must stay synchronous. Re-raise so the
+            # cancellation is not swallowed and the response task ends properly.
+            _charge_and_persist_partial_reply("cancelled")
+            raise
         except ClientDisconnect:
+            _charge_and_persist_partial_reply("client_disconnect")
             return
         except Exception as e:
             if _is_content_moderation_error(e):
@@ -1239,6 +1504,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             # buffering the whole response (which made long generations look
             # idle and hit nginx's proxy_read_timeout).
             "X-Accel-Buffering": "no",
+            "Cache-Control": "no-cache",
         },
     )
 

@@ -223,6 +223,15 @@ def estimate_request_input_tokens(messages: List[dict]) -> int:
     return int(ESTIMATOR_FULL_REQUEST_CUSHION * max(_estimate_messages(messages), 1))
 
 
+def estimate_reply_tokens(text: str) -> int:
+    """Estimate output tokens for text that was generated but not measured.
+
+    Used when a streaming reply is cut short before the provider reports usage.
+    No cushion: this bills tokens that were actually produced.
+    """
+    return _estimate_tokens(text)
+
+
 def prepare_context_request(
     messages: List[dict],
     *,

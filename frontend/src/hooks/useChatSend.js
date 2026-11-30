@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { ensureMessageIds, generateMessageId, createLocalMessageTimestamp } from '../utils/chatHelpers';
 import { isCreditLocked } from '../utils/creditCheck';
 import { getChatErrorMessage, compactMessagesForRequest } from '../utils/chatMessages';
@@ -35,7 +35,7 @@ const REQUEST_CONTEXT_MESSAGE_COUNT = 40;
  * @param {function} params.applyChatLimits                 - chat-limit reminder handler
  * @param {function} params.applyCreditLimits               - credit limit state + toast
  * @param {function} params.syncChatEntryAfterTurn         - syncs saved chat metadata into local history
- * @returns {{ sendChatTurn: function, handleSend: function }}
+ * @returns {{ sendChatTurn: function, handleSend: function, abortChatTurn: function }}
  */
 export function useChatSend({
   sessionToken,
@@ -61,6 +61,16 @@ export function useChatSend({
   // Monotonic counter used to invalidate superseded chat turns so a stale
   // stream can never clobber state from a newer request.
   const chatGenerationIdRef = useRef(0);
+  // Set the moment the user stops, so chunks already buffered in the reader are
+  // dropped instead of rendered after the button press.
+  const stopRequestedRef = useRef(false);
+
+  // Closing the fetch is the whole stop signal: the server watches for the
+  // disconnect, stops generating and keeps the partial reply.
+  const abortChatTurn = useCallback(() => {
+    stopRequestedRef.current = true;
+    abortControllerRef.current?.abort();
+  }, [abortControllerRef]);
 
   const sendChatTurn = async ({
     nextMessages,
@@ -97,7 +107,8 @@ export function useChatSend({
     };
 
     // Cancel any in-flight turn for this chat before starting a new one.
-    abortControllerRef.current?.abort();
+    abortChatTurn();
+    stopRequestedRef.current = false;
 
     // Claim a new generation token so any response from the cancelled request
     // (chunk, done, error, or finally) is treated as stale and ignored.
@@ -144,6 +155,8 @@ export function useChatSend({
     const assistantMessageId = generateMessageId();
     const assistantCreatedAt = createLocalMessageTimestamp();
     abortControllerRef.current = controller;
+    // Text received so far; kept in the chat if the user stops mid-reply.
+    let accumulatedReply = '';
     chatState.set('messages', ensureMessageIds([...nextMessages, { role: 'assistant', content: '', message_id: assistantMessageId, is_pinned: false, created_at: assistantCreatedAt }]));
 
     try {
@@ -195,7 +208,6 @@ export function useChatSend({
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let accumulatedReply = '';
       let pendingEventBuffer = '';
       let streamConfirmed = false;
       let streamFailed = false;
@@ -287,14 +299,24 @@ export function useChatSend({
         }
       };
 
+      const throwIfStopped = () => {
+        if (!stopRequestedRef.current) return;
+        // A real AbortError so the stop is handled by the branch below instead
+        // of looking like a failed turn.
+        throw new DOMException('Chat stream stopped', 'AbortError');
+      };
+
       while (true) {
         const { done, value } = await reader.read();
+        // A stop can discard bytes that were already buffered.
+        throwIfStopped();
         pendingEventBuffer += decoder.decode(value || new Uint8Array(), { stream: !done });
 
         const events = pendingEventBuffer.split('\n\n');
         pendingEventBuffer = events.pop() || '';
 
         for (const eventPayload of events) {
+          throwIfStopped();
           processEventPayload(eventPayload);
         }
 
@@ -315,9 +337,22 @@ export function useChatSend({
       if (requestGenerationId !== chatGenerationIdRef.current) {
         return;
       }
-      if (err.name !== 'AbortError') {
-        toast.show(err.message || errorMessage, { type: 'error' });
+      if (err.name === 'AbortError') {
+        // The user stopped this turn, so it is a normal outcome: keep the text
+        // received so far (the server keeps and bills the same partial reply)
+        // and drop the empty placeholder if nothing arrived yet.
+        if (!accumulatedReply) {
+          chatState.set(
+            'messages',
+            (chatState.get('messages') || []).filter((message) => message.message_id !== assistantMessageId),
+          );
+        }
+        if (clearDraftOnComplete) {
+          removeChatDraft(pendingDraftKey);
+        }
+        return;
       }
+      toast.show(err.message || errorMessage, { type: 'error' });
       chatState.set('messages', ensureMessageIds(restoreMessagesOnError));
       restoreSentDraft();
     } finally {
@@ -352,5 +387,5 @@ export function useChatSend({
     });
   };
 
-  return { sendChatTurn, handleSend };
+  return { sendChatTurn, handleSend, abortChatTurn };
 }
