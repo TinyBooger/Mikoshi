@@ -164,7 +164,11 @@ class ErrorLogger:
         """
         stack_trace = None
         if exception:
-            stack_trace = traceback.format_exc()
+            stack_trace = "".join(
+                traceback.format_exception(
+                    type(exception), exception, exception.__traceback__
+                )
+            )
             error_type = type(exception).__name__
 
         error_log = ErrorLog(

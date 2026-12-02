@@ -1,6 +1,7 @@
 """
 Security middleware for rate limiting and other security measures.
 """
+import asyncio
 from fastapi import Request, HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
@@ -298,6 +299,22 @@ def get_rate_limit_status(ip: str) -> dict:
     }
 
 
+def _log_http_error_safely(**kwargs):
+    try:
+        from utils.error_logger import get_error_logger
+        get_error_logger().log_http_error(**kwargs)
+    except Exception:
+        logger.exception("Failed to log HTTP error")
+
+
+def _log_http_error_in_background(**kwargs):
+    # The DB write runs in a worker thread and the response isn't delayed,
+    # so a slow or stuck database can no longer freeze the event loop.
+    asyncio.get_running_loop().run_in_executor(
+        None, lambda: _log_http_error_safely(**kwargs)
+    )
+
+
 class ErrorLoggingMiddleware(BaseHTTPMiddleware):
     """Middleware to log unhandled exceptions and HTTP errors"""
     
@@ -307,9 +324,7 @@ class ErrorLoggingMiddleware(BaseHTTPMiddleware):
             
             # Log errors with 5xx status codes
             if response.status_code >= 500:
-                from utils.error_logger import get_error_logger
-                error_logger = get_error_logger()
-                error_logger.log_http_error(
+                _log_http_error_in_background(
                     request=request,
                     status_code=response.status_code,
                     message=f"HTTP {response.status_code} error"
@@ -321,10 +336,7 @@ class ErrorLoggingMiddleware(BaseHTTPMiddleware):
                 logger.info("Client disconnected before request completed: %s %s", request.method, request.url.path)
                 return Response(status_code=499)
 
-            # Log the unhandled exception
-            from utils.error_logger import get_error_logger
-            error_logger = get_error_logger()
-            error_logger.log_http_error(
+            _log_http_error_in_background(
                 request=request,
                 exception=e,
                 status_code=500,

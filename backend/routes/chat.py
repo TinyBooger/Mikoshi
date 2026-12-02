@@ -1494,6 +1494,14 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             )
             yield f"data: {json.dumps({'error': str(e)})}\n\n"
 
+    # Commit the route's transaction (and any quota row it just created) before
+    # streaming. The pre-flight credit check can seed `user_free_credit_quota`,
+    # and the post-stream settlement runs on its own session (character chats)
+    # or re-enters this one. Leaving the seed uncommitted holds a row lock for
+    # the whole generation, so the settlement insert waits on this transaction
+    # while this transaction waits on the request that the settlement blocks.
+    db.commit()
+
     return StreamingResponse(
         generate(),
         media_type="text/event-stream",
