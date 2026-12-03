@@ -578,6 +578,26 @@ def _persist_chat_history_turn(
                 fork_from_message_id,
             )
             return existing_entry, {"branch_id": source_branch_id}, False
+
+        source_branch = get_chat_history_branch(existing_payload, source_branch_id)
+        first_message_index = next(
+            (
+                index
+                for index, message in enumerate(source_messages)
+                if message.get("role") != "system"
+            ),
+            None,
+        )
+        parent_branch_id = source_branch_id
+        parent_message_id = fork_from_message_id
+        if (
+            fork_index == first_message_index
+            and source_branch.get("parent_branch_id")
+            and source_branch.get("parent_message_id")
+        ):
+            parent_branch_id = source_branch["parent_branch_id"]
+            parent_message_id = source_branch["parent_message_id"]
+
         updated_messages = [*source_messages[:fork_index], fork_message]
     elif existing_entry:
         target_branch_id = requested_branch_id or get_chat_history_active_branch_id(existing_payload)
@@ -605,9 +625,9 @@ def _persist_chat_history_turn(
     if fork_from_message_id:
         message_payload, _ = fork_chat_history_branch(
             existing_payload,
-            source_branch_id=requested_branch_id or get_chat_history_active_branch_id(existing_payload),
+            source_branch_id=parent_branch_id,
             messages=updated_messages,
-            parent_message_id=fork_from_message_id,
+            parent_message_id=parent_message_id,
         )
     else:
         target_branch_id = requested_branch_id or get_chat_history_active_branch_id(existing_payload)
