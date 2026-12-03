@@ -720,7 +720,7 @@ def _extract_new_email(payload: dict) -> str:
 
 
 @router.post('/api/change-email/send-code')
-async def send_change_email_code(
+def send_change_email_code(
     request: Request,
     payload: dict = Body(...),
     current_user: User = Depends(get_current_user),
@@ -794,7 +794,7 @@ async def send_change_email_code(
 
 
 @router.post('/api/change-email/confirm')
-async def confirm_change_email(
+def confirm_change_email(
     request: Request,
     payload: dict = Body(...),
     current_user: User = Depends(get_current_user),
@@ -865,7 +865,7 @@ async def send_code_to_current_phone(
 
 
 @router.post('/api/change-phone/verify-current')
-async def verify_current_phone(
+def verify_current_phone(
     payload: dict = Body(...),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -922,7 +922,7 @@ async def send_code_to_new_phone(
 
 
 @router.post('/api/change-phone/confirm')
-async def confirm_phone_change(
+def confirm_phone_change(
     request: Request,
     payload: dict = Body(...),
     current_user: User = Depends(get_current_user),

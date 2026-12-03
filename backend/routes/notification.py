@@ -37,7 +37,7 @@ class NotificationResponse(BaseModel):
 
 
 @router.get("/api/notification/active")
-async def get_active_notifications(db: Session = Depends(get_db)):
+def get_active_notifications(db: Session = Depends(get_db)):
     """Get all active notifications (public endpoint)"""
     notifications = db.query(SystemNotification).filter(
         SystemNotification.is_active == True
@@ -57,7 +57,7 @@ async def get_active_notifications(db: Session = Depends(get_db)):
 
 
 @router.get("/api/admin/notifications")
-async def get_all_notifications(
+def get_all_notifications(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -84,7 +84,7 @@ async def get_all_notifications(
 
 
 @router.post("/api/admin/notifications")
-async def create_notification(
+def create_notification(
     notification: NotificationCreate,
     request: Request,
     current_user: User = Depends(get_current_user),
@@ -129,7 +129,7 @@ async def create_notification(
 
 
 @router.put("/api/admin/notifications/{notification_id}")
-async def update_notification(
+def update_notification(
     notification_id: int,
     notification: NotificationUpdate,
     request: Request,
@@ -186,7 +186,7 @@ async def update_notification(
 
 
 @router.delete("/api/admin/notifications/{notification_id}")
-async def delete_notification(
+def delete_notification(
     notification_id: int,
     request: Request,
     current_user: User = Depends(get_current_user),
