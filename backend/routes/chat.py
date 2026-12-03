@@ -246,7 +246,6 @@ def _settle_interrupted_turn(
     is_user_request: bool,
     source_order_no: str | None,
     character_id: int | None,
-    fallback_session: Session,
     persist_turn: Callable[[Session], None] | None,
     session_factory: Callable[[], Session] = SessionLocal,
 ) -> float | None:
@@ -260,8 +259,7 @@ def _settle_interrupted_turn(
         return None
     if not reply.strip():
         return None
-    # Only character chats have a transcript to write, as on the happy path.
-    db_session = session_factory() if character_id else fallback_session
+    db_session = session_factory()
     try:
         return _keep_interrupted_turn(
             db_session,
@@ -274,8 +272,7 @@ def _settle_interrupted_turn(
             persist_turn=persist_turn if character_id else None,
         )
     finally:
-        if character_id:
-            db_session.close()
+        db_session.close()
 
 
 def _is_content_moderation_error(exc: Exception) -> bool:
@@ -780,6 +777,8 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
         data = await request.json()
     except ClientDisconnect:
         return Response(status_code=499)
+    user_id = current_user.id
+    user_is_pro = bool(current_user.is_pro)
     messages = data.get("messages")
     context_messages = data.get("context_messages")
     full_messages = data.get("full_messages")
@@ -878,11 +877,11 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             status_code=429,
         )
 
-    credit_check = can_consume_credits(current_user, db)
+    credit_check = await asyncio.to_thread(can_consume_credits, current_user, db)
     credit_limit_info = credit_check.get("limit") or {}
     logger.info(
         "💳 Credit check for user=%s | blocked=%s | consume_from_wallet=%s | cap_scope=%s | broke=%s | daily_used=%.2f | monthly_used=%.2f | cap=%.2f",
-        current_user.id,
+        user_id,
         credit_check["blocked"],
         credit_check.get("consume_from_wallet", False),
         credit_limit_info.get("cap_scope", "n/a"),
@@ -899,8 +898,8 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
 
     # --- Model API rate limit (per‑user, Redis‑backed sliding window) ---
     rate_limit_result = await rate_limiter.check(
-        current_user.id,
-        is_pro=bool(current_user.is_pro),
+        user_id,
+        is_pro=user_is_pro,
     )
     if not rate_limit_result["allowed"]:
         return JSONResponse(
@@ -928,11 +927,16 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
     # transcript is longer than the per-turn token budget.
     history_omitted_messages = 0
     if chat_id:
-        existing_entry = fetch_chat_history_entry(db, current_user.id, chat_id)
-        if existing_entry and (not isinstance(branch_id, str) or not branch_id.strip()):
-            branch_id = existing_entry.active_branch_id
-            if not isinstance(branch_id, str) or not branch_id.strip():
-                branch_id = resolve_chat_history_active_branch_id(db, existing_entry)
+        def _load_chat_history_entry():
+            entry = fetch_chat_history_entry(db, user_id, chat_id)
+            resolved_branch = branch_id
+            if entry and (not isinstance(resolved_branch, str) or not resolved_branch.strip()):
+                resolved_branch = entry.active_branch_id
+                if not isinstance(resolved_branch, str) or not resolved_branch.strip():
+                    resolved_branch = resolve_chat_history_active_branch_id(db, entry)
+            return entry, resolved_branch
+
+        existing_entry, branch_id = await asyncio.to_thread(_load_chat_history_entry)
     if isinstance(branch_id, str):
         branch_id = branch_id.strip() or None
     else:
@@ -964,7 +968,8 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
         # Send, resend, regenerate and fork all build their prompt here: one
         # window, one trim, one set of guards. Only the branch write differs.
         try:
-            turn_context = build_chat_turn_context(
+            turn_context = await asyncio.to_thread(
+                build_chat_turn_context,
                 db,
                 existing_entry,
                 branch_id=branch_id,
@@ -1000,7 +1005,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
     except ContextStageTimeout:
         logger.error(
             "⏱️ Context preparation timed out | user=%s | chat=%s | model=%s | messages=%d | timeout_s=%.1f",
-            current_user.id,
+            user_id,
             chat_id or "none",
             chat_config["model"],
             len(messages),
@@ -1140,12 +1145,20 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
         else:
             context_turn_metadata["max_tokens_clamped"] = False
 
-    character = None
     effective_character_id = character_id or (existing_entry.character_id if existing_entry else None)
     if effective_character_id:
-        character = db.query(Character).filter(Character.id == effective_character_id).first()
-        if not character:
+        def _character_exists() -> bool:
+            return (
+                db.query(Character)
+                .filter(Character.id == effective_character_id)
+                .first()
+                is not None
+            )
+
+        character_exists = await asyncio.to_thread(_character_exists)
+        if not character_exists:
             raise HTTPException(status_code=404, detail="Character not found")
+    existing_entry_title = existing_entry.title if existing_entry else None
 
     # Return streaming response
     async def generate():
@@ -1164,9 +1177,9 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
         def _charge_and_persist_partial_reply(reason: str) -> None:
             """Keep and bill the part of the reply generated before the client left.
 
-            Runs once the client is gone, so it must not ``yield`` and must not
-            ``await``: a GeneratorExit handler cannot await, and a cancelled task
-            cannot finish one, while synchronous DB work always reaches the end.
+            Runs once the client is gone, so it must not ``yield`` or ``await``.
+            The database work is scheduled in the executor because a
+            GeneratorExit handler cannot await.
             Calling it twice is harmless — the settlement gate ignores the second
             call.
             """
@@ -1176,7 +1189,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             partial_usage = _estimate_partial_usage(accumulated_reply, response_usage, est_tokens)
             logger.info(
                 "Chat stream stopped by client disconnect | user=%s | chat=%s | model=%s | reason=%s | chars=%d | chunks=%d | prompt_tokens=%d | completion_tokens=%d",
-                current_user.id,
+                user_id,
                 chat_id or "none",
                 chat_config["model"],
                 reason,
@@ -1189,7 +1202,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             def _persist_partial_turn(session: Session) -> None:
                 _persist_chat_history_turn(
                     session,
-                    current_user_id=current_user.id,
+                    current_user_id=user_id,
                     chat_id=chat_id,
                     existing_entry=existing_entry,
                     character_id=character_id,
@@ -1210,47 +1223,60 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                     fork_message=fork_message,
                 )
 
-            try:
-                credit_amount = _settle_interrupted_turn(
-                    settlement=settlement,
-                    reply=accumulated_reply,
-                    usage=partial_usage,
-                    user_id=current_user.id,
-                    model=chat_config["model"],
-                    is_user_request=limit_check["is_user_request"],
-                    source_order_no=chat_id,
-                    character_id=character_id,
-                    fallback_session=db,
-                    persist_turn=_persist_partial_turn,
-                )
-            except Exception:
-                logger.exception(
-                    "Failed to keep interrupted chat turn | user=%s | chat=%s",
-                    current_user.id,
-                    chat_id or "none",
-                )
-                return
+            def _log_partial_settlement_result(future) -> None:
+                try:
+                    credit_amount = future.result()
+                except Exception:
+                    logger.exception(
+                        "Failed to keep interrupted chat turn | user=%s | chat=%s",
+                        user_id,
+                        chat_id or "none",
+                    )
+                    return
 
-            if credit_amount is None:
-                if accumulated_reply.strip():
+                if credit_amount is None:
                     logger.warning(
                         "Interrupted turn not billed or stored | user=%s | chat=%s | chars=%d",
-                        current_user.id,
+                        user_id,
                         chat_id or "none",
                         len(accumulated_reply),
                     )
-                return
-            logger.info(
-                "Partial reply kept | user=%s | chat=%s | chars=%d | credit=%.4f",
-                current_user.id,
-                chat_id or "none",
-                len(accumulated_reply),
-                credit_amount,
-            )
+                    return
+                logger.info(
+                    "Partial reply kept | user=%s | chat=%s | chars=%d | credit=%.4f",
+                    user_id,
+                    chat_id or "none",
+                    len(accumulated_reply),
+                    credit_amount,
+                )
+
+            try:
+                future = asyncio.get_running_loop().run_in_executor(
+                    None,
+                    partial(
+                        _settle_interrupted_turn,
+                        settlement=settlement,
+                        reply=accumulated_reply,
+                        usage=partial_usage,
+                        user_id=user_id,
+                        model=chat_config["model"],
+                        is_user_request=limit_check["is_user_request"],
+                        source_order_no=chat_id,
+                        character_id=character_id,
+                        persist_turn=_persist_partial_turn,
+                    ),
+                )
+                future.add_done_callback(_log_partial_settlement_result)
+            except Exception:
+                logger.exception(
+                    "Failed to schedule interrupted chat settlement | user=%s | chat=%s",
+                    user_id,
+                    chat_id or "none",
+                )
 
         # --- upstream bucket (per-model RPM pacing) ---
         upstream_granted = await acquire_upstream(
-            chat_config["model"], is_pro=bool(current_user.is_pro)
+            chat_config["model"], is_pro=user_is_pro
         )
         if not upstream_granted:
             yield f"data: {json.dumps({'error': 'UPSTREAM_BUSY', 'message': 'The model provider is currently at capacity. Please try again shortly.'})}\n\n"
@@ -1317,7 +1343,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             stream_credit_amount = usage_to_credits(response_usage, chat_config["model"])
             logger.info(
                 "💬 Stream credit | user=%s | chat=%s | model=%s | prompt_tokens=%d | completion_tokens=%d | total_tokens=%d | credit=%.4f | has_character=%s",
-                current_user.id,
+                user_id,
                 chat_id or "none",
                 chat_config["model"],
                 response_usage["prompt_tokens"],
@@ -1326,20 +1352,22 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                 stream_credit_amount,
                 bool(character_id),
             )
-            if character_id:
-                # Create new DB session for generator context
+
+            def _settle_completed_turn():
                 from database import SessionLocal
+
+                saved_metadata = None
                 db_session = SessionLocal()
                 try:
-                    stream_user = db_session.query(User).filter(User.id == current_user.id).first()
+                    stream_user = db_session.query(User).filter(User.id == user_id).first()
                     if not stream_user:
                         raise HTTPException(status_code=404, detail="User not found")
-                    limit_info = increment_user_message_count(
+                    limit = increment_user_message_count(
                         stream_user,
                         db_session,
                         limit_check["is_user_request"],
                     ) or (limit_check.get("limit") or {})
-                    usage_result = apply_credit_usage_with_wallet(
+                    result = apply_credit_usage_with_wallet(
                         db_session,
                         user=stream_user,
                         usage=response_usage,
@@ -1348,87 +1376,82 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                         metadata={"stream": True, "character_id": character_id},
                         credit_amount=stream_credit_amount,
                     )
-                    if not usage_result.get("success"):
+                    if not result.get("success"):
                         db_session.rollback()
-                        yield f"data: {json.dumps({'error': 'CREDIT_CAP_REACHED', 'credit_limits': usage_result.get('limit') or {}})}\n\n"
-                        return
-                    logger.info(
-                        "✅ Stream credit applied (w/ character) | user=%s | chat=%s | consumed_from_wallet=%s | wallet_balance_after=%.2f",
-                        current_user.id,
-                        chat_id,
-                        usage_result.get("consumed_from_wallet", False),
-                        float(usage_result.get("wallet_balance_after", 0)),
-                    )
-                    entry, saved_branch, turn_saved = _persist_chat_history_turn(
-                        db_session,
-                        current_user_id=current_user.id,
-                        chat_id=chat_id,
-                        existing_entry=existing_entry,
-                        character_id=character_id,
-                        scene_id=scene_id,
-                        persona_id=persona_id,
-                        full_messages=full_messages,
-                        reply=accumulated_reply,
-                        response_usage=response_usage,
-                        requested_branch_id=branch_id,
-                        fork_from_message_id=fork_from_message_id,
-                        assistant_message_id=assistant_message_id,
-                        base_message_count=base_message_count,
-                        stored_turn_message=(
-                            turn_message
-                            if history_mode == "stored_branch" and not fork_from_message_id
-                            else None
-                        ),
-                        fork_message=fork_message,
-                    )
-                    saved_chat_metadata = {
-                        "chat_id": entry.chat_id,
-                        "character_id": entry.character_id,
-                        "character_name": entry.character_name,
-                        "character_picture": entry.character_picture,
-                        "scene_id": entry.scene_id,
-                        "scene_name": entry.scene_name,
-                        "scene_picture": entry.scene_picture,
-                        "persona_id": entry.persona_id,
-                        "title": entry.title,
-                        "active_branch_id": entry.active_branch_id,
-                        "branch": saved_branch,
-                        "turn_saved": turn_saved,
-                        "last_updated": entry.last_updated.isoformat() if entry.last_updated else None,
-                        "created_at": entry.created_at.isoformat() if entry.created_at else None,
-                    }
-                    current_credit_limit_info = get_credit_cap_info(stream_user, db_session)
-                    db_session.commit()
+                        return limit, result, saved_metadata, current_credit_limit_info
+
+                    if character_id:
+                        logger.info(
+                            "✅ Stream credit applied (w/ character) | user=%s | chat=%s | consumed_from_wallet=%s | wallet_balance_after=%.2f",
+                            user_id,
+                            chat_id,
+                            result.get("consumed_from_wallet", False),
+                            float(result.get("wallet_balance_after", 0)),
+                        )
+                        entry, saved_branch, turn_saved = _persist_chat_history_turn(
+                            db_session,
+                            current_user_id=user_id,
+                            chat_id=chat_id,
+                            existing_entry=existing_entry,
+                            character_id=character_id,
+                            scene_id=scene_id,
+                            persona_id=persona_id,
+                            full_messages=full_messages,
+                            reply=accumulated_reply,
+                            response_usage=response_usage,
+                            requested_branch_id=branch_id,
+                            fork_from_message_id=fork_from_message_id,
+                            assistant_message_id=assistant_message_id,
+                            base_message_count=base_message_count,
+                            stored_turn_message=(
+                                turn_message
+                                if history_mode == "stored_branch" and not fork_from_message_id
+                                else None
+                            ),
+                            fork_message=fork_message,
+                        )
+                        saved_metadata = {
+                            "chat_id": entry.chat_id,
+                            "character_id": entry.character_id,
+                            "character_name": entry.character_name,
+                            "character_picture": entry.character_picture,
+                            "scene_id": entry.scene_id,
+                            "scene_name": entry.scene_name,
+                            "scene_picture": entry.scene_picture,
+                            "persona_id": entry.persona_id,
+                            "title": entry.title,
+                            "active_branch_id": entry.active_branch_id,
+                            "branch": saved_branch,
+                            "turn_saved": turn_saved,
+                            "last_updated": entry.last_updated.isoformat() if entry.last_updated else None,
+                            "created_at": entry.created_at.isoformat() if entry.created_at else None,
+                        }
+                    if character_id:
+                        current_limit = get_credit_cap_info(stream_user, db_session)
+                        db_session.commit()
+                    else:
+                        db_session.commit()
+                        current_limit = get_credit_cap_info(stream_user, db_session)
+                        logger.info(
+                            "✅ Stream credit applied (wo/ character) | user=%s | chat=%s | consumed_from_wallet=%s | wallet_balance_after=%.2f",
+                            user_id,
+                            chat_id,
+                            result.get("consumed_from_wallet", False),
+                            float(result.get("wallet_balance_after", 0)),
+                        )
+                    return limit, result, saved_metadata, current_limit
                 finally:
                     db_session.close()
-            else:
-                limit_info = increment_user_message_count(
-                    current_user,
-                    db,
-                    limit_check["is_user_request"],
-                ) or (limit_check.get("limit") or {})
-                usage_result = apply_credit_usage_with_wallet(
-                    db,
-                    user=current_user,
-                    usage=response_usage,
-                    source="chat_stream",
-                    source_order_no=chat_id,
-                    metadata={"stream": True, "character_id": character_id},
-                    credit_amount=stream_credit_amount,
-                )
-                if not usage_result.get("success"):
-                    db.rollback()
-                    yield f"data: {json.dumps({'error': 'CREDIT_CAP_REACHED', 'credit_limits': usage_result.get('limit') or {}})}\n\n"
-                    return
-                db.commit()
-                current_credit_limit_info = get_credit_cap_info(current_user, db)
-                logger.info(
-                    "✅ Stream credit applied (wo/ character) | user=%s | chat=%s | consumed_from_wallet=%s | wallet_balance_after=%.2f",
-                    current_user.id,
-                    chat_id,
-                    usage_result.get("consumed_from_wallet", False),
-                    float(usage_result.get("wallet_balance_after", 0)),
-                )
+
+            (
+                limit_info,
+                usage_result,
+                saved_chat_metadata,
+                current_credit_limit_info,
+            ) = await asyncio.to_thread(_settle_completed_turn)
+            if not usage_result.get("success"):
+                yield f"data: {json.dumps({'error': 'CREDIT_CAP_REACHED', 'credit_limits': usage_result.get('limit') or {}})}\n\n"
+                return
 
             # Overlay the real usage reported by the LLM response when available;
             # the pre-call estimate in context_window_info is based only on the
@@ -1451,7 +1474,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                 'chat_title': (
                     saved_chat_metadata["title"]
                     if saved_chat_metadata
-                    else generate_chat_title(full_messages, existing_entry.title if existing_entry else None)
+                    else generate_chat_title(full_messages, existing_entry_title)
                 ),
                 'assistant_message_id': assistant_message_id,
                 'assistant_usage': response_usage,
@@ -1486,7 +1509,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                 return
             logger.warning(
                 "Chat stream failed | user=%s | chat=%s | model=%s | chunks=%d | error=%r",
-                current_user.id,
+                user_id,
                 chat_id or "none",
                 chat_config["model"],
                 chunk_count,
@@ -1494,13 +1517,10 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             )
             yield f"data: {json.dumps({'error': str(e)})}\n\n"
 
-    # Commit the route's transaction (and any quota row it just created) before
-    # streaming. The pre-flight credit check can seed `user_free_credit_quota`,
-    # and the post-stream settlement runs on its own session (character chats)
-    # or re-enters this one. Leaving the seed uncommitted holds a row lock for
-    # the whole generation, so the settlement insert waits on this transaction
-    # while this transaction waits on the request that the settlement blocks.
-    db.commit()
+    # Commit the route's transaction and any quota row it just created before
+    # streaming. Post-stream settlement uses an independent session and must see
+    # the seeded row instead of waiting on this transaction's lock.
+    await asyncio.to_thread(db.commit)
 
     return StreamingResponse(
         generate(),
