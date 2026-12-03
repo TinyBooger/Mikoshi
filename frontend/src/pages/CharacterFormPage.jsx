@@ -23,10 +23,11 @@ import { AVAILABLE_MODEL_IDS } from '../utils/modelConfigs';
 import { getTokenTiers, normalizeTokenTierValue } from '../utils/chatConfigHelpers';
 import GenerationParamSlider from '../components/GenerationParamSlider';
 import {
-  GENERATION_PARAM_SPECS,
-  clampOptionalParam,
+  clampGenerationParam,
+  clampGenerationParamsToModel,
   defaultGenerationParams,
   formatParamValue,
+  getGenerationParamSpec,
   hasGenerationParamOverride,
   isGenerationParamSet,
   supportsGenerationParam,
@@ -50,10 +51,10 @@ const migrateDraftCharData = (charData) => {
     // Drafts written before generation params became optional can hold
     // out-of-range numbers; re-clamp them and keep unset ones unset so they
     // still mean "follow the model default".
-    temperature: clampOptionalParam(normalized.temperature, 0, 2),
-    top_p: clampOptionalParam(normalized.top_p, 0, 1),
-    presence_penalty: clampOptionalParam(normalized.presence_penalty, -2, 2),
-    frequency_penalty: clampOptionalParam(normalized.frequency_penalty, -2, 2),
+    temperature: clampGenerationParam(normalized.model, 'temperature', normalized.temperature),
+    top_p: clampGenerationParam(normalized.model, 'top_p', normalized.top_p),
+    presence_penalty: clampGenerationParam(normalized.model, 'presence_penalty', normalized.presence_penalty),
+    frequency_penalty: clampGenerationParam(normalized.model, 'frequency_penalty', normalized.frequency_penalty),
     max_tokens: isGenerationParamSet(normalized.max_tokens)
       ? normalizeTokenTierValue(normalized.model, normalized.max_tokens)
       : null,
@@ -437,11 +438,11 @@ export default function CharacterFormPage() {
               forked_from_creator_name: data.creator_name || null,
               forked_from_creator_profile_pic: data.creator_profile_pic || null,
               model: loadedModel,
-              temperature: clampOptionalParam(data.temperature, 0, 2),
-              top_p: clampOptionalParam(data.top_p, 0, 1),
+              temperature: clampGenerationParam(loadedModel, 'temperature', data.temperature),
+              top_p: clampGenerationParam(loadedModel, 'top_p', data.top_p),
               max_tokens: toLoadedMaxTokens(loadedModel, data.max_tokens),
-              presence_penalty: clampOptionalParam(data.presence_penalty, -2, 2),
-              frequency_penalty: clampOptionalParam(data.frequency_penalty, -2, 2),
+              presence_penalty: clampGenerationParam(loadedModel, 'presence_penalty', data.presence_penalty),
+              frequency_penalty: clampGenerationParam(loadedModel, 'frequency_penalty', data.frequency_penalty),
               interface_preference: data.interface_preference === 'clean' ? 'clean' : 'bubbles',
               // Defaults to on: only an explicit `false` reads as off, so a
               // character saved before this field existed stays time-aware.
@@ -463,11 +464,11 @@ export default function CharacterFormPage() {
               forked_from_id: data.forked_from_id || null,
               forked_from_name: data.forked_from_name || null,
               model: loadedModel,
-              temperature: clampOptionalParam(data.temperature, 0, 2),
-              top_p: clampOptionalParam(data.top_p, 0, 1),
+              temperature: clampGenerationParam(loadedModel, 'temperature', data.temperature),
+              top_p: clampGenerationParam(loadedModel, 'top_p', data.top_p),
               max_tokens: toLoadedMaxTokens(loadedModel, data.max_tokens),
-              presence_penalty: clampOptionalParam(data.presence_penalty, -2, 2),
-              frequency_penalty: clampOptionalParam(data.frequency_penalty, -2, 2),
+              presence_penalty: clampGenerationParam(loadedModel, 'presence_penalty', data.presence_penalty),
+              frequency_penalty: clampGenerationParam(loadedModel, 'frequency_penalty', data.frequency_penalty),
               interface_preference: data.interface_preference === 'clean' ? 'clean' : 'bubbles',
               time_awareness: data.time_awareness !== false,
               background: data.background ? JSON.stringify(data.background) : JSON.stringify({ type: 'preset', preset_id: 'none' }),
@@ -560,8 +561,7 @@ export default function CharacterFormPage() {
   };
 
   const updateConfig = (key, value) => {
-    const { min, max } = GENERATION_PARAM_SPECS[key];
-    handleChange(key, clampOptionalParam(value, min, max));
+    handleChange(key, clampGenerationParam(charData.model, key, value));
   };
 
   // One button clears every sampling override at once so all parameters fall
@@ -573,6 +573,9 @@ export default function CharacterFormPage() {
   const handleModelChange = (nextModel) => {
     setCharData(prev => ({
       ...prev,
+      // Existing overrides are re-clamped to the new model's provider ranges
+      // (e.g. temperature 2.0 is valid for DeepSeek but not DashScope).
+      ...clampGenerationParamsToModel(prev, nextModel),
       model: nextModel,
       // Output length follows the new model's own default: a tier picked for the
       // previous model may exceed the new model's cap.
@@ -1231,7 +1234,7 @@ export default function CharacterFormPage() {
                     labelStyle={{ fontSize: '0.9rem' }}
                     inputClassName="form-range"
                     hint={<InfoHint text={'控制随机性。值越低越稳定可预测；值越高越有创意和变化。'} />}
-                    {...GENERATION_PARAM_SPECS.temperature}
+                    {...getGenerationParamSpec(charData.model, 'temperature')}
                     value={charData.temperature}
                     onChange={next => updateConfig('temperature', next)}
                   />
@@ -1244,7 +1247,7 @@ export default function CharacterFormPage() {
                       labelStyle={{ fontSize: '0.9rem' }}
                       inputClassName="form-range"
                       hint={<InfoHint text={'核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。'} />}
-                      {...GENERATION_PARAM_SPECS.top_p}
+                      {...getGenerationParamSpec(charData.model, 'top_p')}
                       value={charData.top_p}
                       onChange={next => updateConfig('top_p', next)}
                     />
@@ -1281,7 +1284,7 @@ export default function CharacterFormPage() {
                           labelStyle={{ fontSize: '0.9rem' }}
                           inputClassName="form-range"
                           hint={<InfoHint text={'鼓励引入新内容。值越高，越不容易反复围绕同一主题。'} />}
-                          {...GENERATION_PARAM_SPECS.presence_penalty}
+                          {...getGenerationParamSpec(charData.model, 'presence_penalty')}
                           value={charData.presence_penalty}
                           onChange={next => updateConfig('presence_penalty', next)}
                         />
@@ -1295,7 +1298,7 @@ export default function CharacterFormPage() {
                           labelStyle={{ fontSize: '0.9rem' }}
                           inputClassName="form-range"
                           hint={<InfoHint text={'抑制重复用词。值越高，越能减少词语和句式重复。'} />}
-                          {...GENERATION_PARAM_SPECS.frequency_penalty}
+                          {...getGenerationParamSpec(charData.model, 'frequency_penalty')}
                           value={charData.frequency_penalty}
                           onChange={next => updateConfig('frequency_penalty', next)}
                         />

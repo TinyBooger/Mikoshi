@@ -27,8 +27,8 @@ import {
   normalizeChatModel,
 } from '../utils/chatConfigHelpers';
 import {
+  clampGenerationParam,
   clampOptionalInteger,
-  clampOptionalParam,
   isGenerationParamSet,
 } from '../utils/generationParams';
 import { getSelectedWallpaper } from '../utils/chatMessages';
@@ -187,13 +187,13 @@ export default function ChatPage() {
     // carried through untouched instead of being replaced by a fallback number.
     return {
       model,
-      temperature: clampOptionalParam(character.temperature, 0, 2),
-      top_p: clampOptionalParam(character.top_p, 0, 1),
+      temperature: clampGenerationParam(model, 'temperature', character.temperature),
+      top_p: clampGenerationParam(model, 'top_p', character.top_p),
       max_tokens: isGenerationParamSet(character.max_tokens)
         ? normalizeTokenTierValue(model, clampOptionalInteger(character.max_tokens, tokenLimits.min, tokenLimits.max))
         : null,
-      presence_penalty: clampOptionalParam(character.presence_penalty, -2, 2),
-      frequency_penalty: clampOptionalParam(character.frequency_penalty, -2, 2),
+      presence_penalty: clampGenerationParam(model, 'presence_penalty', character.presence_penalty),
+      frequency_penalty: clampGenerationParam(model, 'frequency_penalty', character.frequency_penalty),
       interface_preference: character.interface_preference === 'clean' ? 'clean' : 'bubbles',
       // Defaults to on, so anything other than an explicit `false` (null from an
       // older API response, undefined from a stale draft) means enabled.

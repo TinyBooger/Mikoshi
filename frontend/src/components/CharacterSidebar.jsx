@@ -8,7 +8,7 @@ import ContentReportModal from './ContentReportModal';
 import { AVAILABLE_MODEL_IDS } from '../utils/modelConfigs';
 import { getTokenTiers, normalizeTokenTierValue } from '../utils/chatConfigHelpers';
 import GenerationParamSlider from './GenerationParamSlider';
-import { GENERATION_PARAM_SPECS, clampOptionalParam, defaultGenerationParams, formatParamValue, hasGenerationParamOverride, isGenerationParamSet, supportsGenerationParam } from '../utils/generationParams';
+import { clampGenerationParam, clampGenerationParamsToModel, defaultGenerationParams, formatParamValue, getGenerationParamSpec, hasGenerationParamOverride, isGenerationParamSet, supportsGenerationParam } from '../utils/generationParams';
 import ModelSelect from './ModelSelect';
 import { SIDEBAR_WIDTH, SIDEBAR_BORDER_WIDTH } from '../constants/layout';
 import { WALLPAPER_OPTIONS } from '../utils/chatPageConstants';
@@ -240,8 +240,10 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
   ].filter(Boolean).join('、');
 
   const updateConfig = (key, value) => {
-    const { min, max } = GENERATION_PARAM_SPECS[key];
-    setAdvancedChatConfig((prev) => ({ ...prev, [key]: clampOptionalParam(value, min, max) }));
+    setAdvancedChatConfig((prev) => ({
+      ...prev,
+      [key]: clampGenerationParam(prev.model, key, value),
+    }));
   };
   // Single reset for the whole sampling block: every parameter returns to the
   // model's own default and is left out of the request.
@@ -251,6 +253,9 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
   const handleModelChange = (nextModel) => {
     setAdvancedChatConfig((prev) => ({
       ...prev,
+      // Existing overrides are re-clamped to the new model's provider ranges
+      // (e.g. temperature 2.0 is valid for DeepSeek but not DashScope).
+      ...clampGenerationParamsToModel(prev, nextModel),
       model: nextModel,
       // Output length follows the new model's own default; the previous tier
       // may exceed the new model's cap.
@@ -1315,7 +1320,7 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                 <GenerationParamSlider
                   label="温度"
                   hint={<InfoHint text="控制随机性。值越低越稳定可预测；值越高越有创意和变化。默认跟随所选模型自身的配置。" />}
-                  {...GENERATION_PARAM_SPECS.temperature}
+                  {...getGenerationParamSpec(advancedChatConfig?.model, 'temperature')}
                   value={advancedChatConfig?.temperature}
                   onChange={(next) => updateConfig('temperature', next)}
                   className="mb-3"
@@ -1326,7 +1331,7 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                   <GenerationParamSlider
                     label="Top P"
                     hint={<InfoHint text="核采样范围。值越低可选词更集中、回复更收敛；值越高表达更发散多样。一般不建议与 Temperature 同时调节。默认跟随所选模型自身的配置。" />}
-                    {...GENERATION_PARAM_SPECS.top_p}
+                    {...getGenerationParamSpec(advancedChatConfig?.model, 'top_p')}
                     value={advancedChatConfig?.top_p}
                     onChange={(next) => updateConfig('top_p', next)}
                     className="mb-3"
@@ -1359,7 +1364,7 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                   <GenerationParamSlider
                     label="存在惩罚"
                     hint={<InfoHint text="鼓励引入新内容。值越高，越不容易反复围绕同一主题。默认跟随所选模型自身的配置。" />}
-                    {...GENERATION_PARAM_SPECS.presence_penalty}
+                    {...getGenerationParamSpec(advancedChatConfig?.model, 'presence_penalty')}
                     value={advancedChatConfig?.presence_penalty}
                     onChange={(next) => updateConfig('presence_penalty', next)}
                     className="mb-3"
@@ -1372,7 +1377,7 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                   <GenerationParamSlider
                     label="频率惩罚"
                     hint={<InfoHint text="抑制重复用词。值越高，越能减少词语和句式重复。默认跟随所选模型自身的配置。" />}
-                    {...GENERATION_PARAM_SPECS.frequency_penalty}
+                    {...getGenerationParamSpec(advancedChatConfig?.model, 'frequency_penalty')}
                     value={advancedChatConfig?.frequency_penalty}
                     onChange={(next) => updateConfig('frequency_penalty', next)}
                     className="mb-3"

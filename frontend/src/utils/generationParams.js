@@ -45,12 +45,44 @@ export const supportsGenerationParam = (modelId, key) => {
   return supported ? supported.includes(key) : GENERATION_PARAM_KEYS.includes(key);
 };
 
-/** Slider geometry per parameter, shared by the form page and the chat sidebar. */
-export const GENERATION_PARAM_SPECS = {
-  temperature: { min: 0, max: 2, step: 0.1 },
-  top_p: { min: 0, max: 1, step: 0.05 },
-  presence_penalty: { min: -2, max: 2, step: 0.1 },
-  frequency_penalty: { min: -2, max: 2, step: 0.1 },
+/**
+ * Slider geometry per parameter, shared by the form page and the chat sidebar.
+ *
+ * Bounds come from each provider's own API reference:
+ *   * DashScope — temperature [0, 2), top_p (0, 1], presence_penalty [-2, 2].
+ *   * DeepSeek  — temperature [0, 2], top_p (0, 1]; both penalties are
+ *                 deprecated ("will not take effect if you pass it"), so they
+ *                 are never offered for this provider.
+ *
+ * `<input type="range">` only supports inclusive bounds, so an exclusive upper
+ * endpoint is stepped down to the largest reachable value (2 → 1.9 with a 0.1
+ * step) and an exclusive lower endpoint is stepped up (0 → 0.05 with a 0.05
+ * step). Clamping uses the same inclusive bounds, keeping stored values legal.
+ */
+const GENERATION_PARAM_SPECS_BY_PROVIDER = {
+  dashscope: {
+    temperature: { min: 0, max: 1.9, step: 0.1 },
+    top_p: { min: 0.05, max: 1, step: 0.05 },
+    presence_penalty: { min: -2, max: 2, step: 0.1 },
+    frequency_penalty: { min: -2, max: 2, step: 0.1 },
+  },
+  deepseek: {
+    temperature: { min: 0, max: 2, step: 0.1 },
+    top_p: { min: 0.05, max: 1, step: 0.05 },
+    presence_penalty: { min: -2, max: 2, step: 0.1 },
+    frequency_penalty: { min: -2, max: 2, step: 0.1 },
+  },
+};
+
+/**
+ * Slider geometry for *key* on the model's provider. Unknown models fall back
+ * to the DashScope table (see `getModelConfig`).
+ */
+export const getGenerationParamSpec = (modelId, key) => {
+  const { provider } = getModelConfig(modelId);
+  const specs = GENERATION_PARAM_SPECS_BY_PROVIDER[provider]
+    || GENERATION_PARAM_SPECS_BY_PROVIDER.dashscope;
+  return specs[key];
 };
 
 /** True when the user picked an explicit value instead of "model default". */
@@ -83,6 +115,24 @@ export const clampOptionalInteger = (value, min, max) => {
   if (!Number.isFinite(parsed)) return null;
   return Math.min(max, Math.max(min, Math.trunc(parsed)));
 };
+
+/** Clamp *value* to the parameter's provider-specific range. */
+export const clampGenerationParam = (modelId, key, value) => {
+  const spec = getGenerationParamSpec(modelId, key);
+  return spec ? clampOptionalParam(value, spec.min, spec.max) : value;
+};
+
+/**
+ * Re-clamp every generation parameter to *modelId*'s ranges (used when the user
+ * switches model, e.g. a DeepSeek-only temperature of 2.0 is out of range for
+ * DashScope's [0, 2)).
+ */
+export const clampGenerationParamsToModel = (config, modelId) =>
+  Object.fromEntries(
+    GENERATION_PARAM_KEYS
+      .filter((key) => getGenerationParamSpec(modelId, key))
+      .map((key) => [key, clampGenerationParam(modelId, key, config?.[key])]),
+  );
 
 /**
  * Neutral thumb position used while a slider follows the model default. It is
