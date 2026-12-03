@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useToast } from './ToastProvider';
 import { AuthContext } from './AuthProvider';
 import { getApiErrorMessage } from '../utils/apiErrorUtils';
+import { resolveMediaUrl } from '../utils/shareData';
 import PrimaryButton from './PrimaryButton';
 import SecondaryButton from './SecondaryButton';
 
@@ -136,7 +137,7 @@ export default function ImageGenerateModal({ show, onClose, onGenerated, default
         toast.show('图片生成失败，请稍后重试。', { type: 'error' });
         return;
       }
-      setResultUrl(data.image);
+      setResultUrl(resolveMediaUrl(data.image));
       if (data.credit_amount > 0) {
         toast.show(`已消耗 ${data.credit_amount} 点数`, { type: 'info', duration: 4000 });
       }
@@ -151,7 +152,9 @@ export default function ImageGenerateModal({ show, onClose, onGenerated, default
   const handleUseResult = async () => {
     if (!resultUrl) return;
     try {
-      const blob = await (await fetch(resultUrl)).blob();
+      const response = await fetch(resultUrl);
+      if (!response.ok) throw new Error(`Image download failed: HTTP ${response.status}`);
+      const blob = await response.blob();
       const mime = blob.type || 'image/png';
       const ext = mime.includes('jpeg') ? 'jpg' : (mime.split('/')[1] || 'png');
       const file = new File([blob], `ai_generated_${Date.now()}.${ext}`, { type: mime });

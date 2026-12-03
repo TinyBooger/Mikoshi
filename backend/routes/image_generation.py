@@ -7,15 +7,15 @@ available through the OpenAI-compatible mode, so this deliberately bypasses
 
 from __future__ import annotations
 
-import base64
+import io
 import logging
 import os
 import uuid
 from typing import Optional
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -24,6 +24,7 @@ from database import get_db
 from models import User
 from utils.credit_cap import can_consume_credits, get_credit_cap_info
 from utils.credit_usage_ledger import apply_fixed_credit_usage_with_wallet
+from utils.local_storage_utils import delete_stored_image, save_image
 from utils.model_rate_limiter import rate_limiter
 from utils.session import get_current_user
 from utils.user_utils import is_upload_banned
@@ -182,9 +183,7 @@ def _call_dashscope(prompt: str, size: str, negative_prompt: str, model: str) ->
         logger.error("image_generation: no image in DashScope response: %s", payload)
         raise HTTPException(status_code=502, detail="图片生成失败，请稍后重试。")
 
-    # Result URLs expire after 24 hours, so fetch the bytes now and hand the
-    # client a self-contained data URL. The form re-uploads it as a normal file
-    # on submit, which keeps the on-disk cleanup path unchanged.
+    # Result URLs expire after 24 hours, so fetch and store the bytes now.
     try:
         image_response = requests.get(image_url, timeout=DOWNLOAD_TIMEOUT_SECONDS)
         image_response.raise_for_status()
@@ -192,11 +191,9 @@ def _call_dashscope(prompt: str, size: str, negative_prompt: str, model: str) ->
         logger.error("image_generation: downloading result failed: %s", exc)
         raise HTTPException(status_code=502, detail="图片生成成功但下载失败，请重试。")
 
-    mime = (image_response.headers.get("Content-Type") or "image/png").split(";")[0].strip()
-    encoded = base64.b64encode(image_response.content).decode("ascii")
-
     return {
-        "image": f"data:{mime or 'image/png'};base64,{encoded}",
+        "image_bytes": image_response.content,
+        "mime_type": (image_response.headers.get("Content-Type") or "image/png").split(";")[0].strip(),
         "model": model,
         "size": size,
     }
@@ -205,6 +202,7 @@ def _call_dashscope(prompt: str, size: str, negative_prompt: str, model: str) ->
 @router.post("/api/generate-image")
 async def generate_image(
     payload: GenerateImageRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -298,10 +296,52 @@ async def generate_image(
 
     result = await run_in_threadpool(_call_dashscope, prompt, size, negative_prompt, model)
 
+    if await request.is_disconnected():
+        db.rollback()
+        logger.info(
+            "image_generation: client disconnected before image storage/charge | user=%s",
+            current_user.id,
+        )
+        return Response(status_code=499)
+
+    mime_type = result["mime_type"]
+    extension = {
+        "image/jpeg": "jpg",
+        "image/jpg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+    }.get(mime_type, "png")
+    generation_id = uuid.uuid4()
+    stored_path = await run_in_threadpool(
+        save_image,
+        io.BytesIO(result["image_bytes"]),
+        "generated",
+        generation_id,
+        f"generated.{extension}",
+    )
+    image_path = "/" + stored_path.replace("\\", "/").lstrip("/")
+
+    if await request.is_disconnected():
+        deleted = await run_in_threadpool(delete_stored_image, stored_path)
+        db.rollback()
+        if not deleted:
+            logger.error(
+                "image_generation: client disconnected and generated image cleanup failed | "
+                "user=%s | path=%s",
+                current_user.id,
+                stored_path,
+            )
+        else:
+            logger.info(
+                "image_generation: client disconnected before charge; generated image removed | "
+                "user=%s",
+                current_user.id,
+            )
+        return Response(status_code=499)
+
     # -- Charge on success ---------------------------------------------------
-    # Deliberately after the provider call: a generation that failed (moderation,
-    # provider error, download error) must not be billed. A rejection raised
-    # above never reaches this point.
+    # Charge only after provider success and after confirming the caller is still
+    # connected; abandoned generations are discarded without billing.
     usage_result = apply_fixed_credit_usage_with_wallet(
         db,
         user=current_user,
@@ -337,7 +377,9 @@ async def generate_image(
         )
 
     return {
-        **result,
+        "image": image_path,
+        "model": result["model"],
+        "size": result["size"],
         "credit_amount": cost if usage_result.get("success") else 0.0,
         "credit_limits": credit_limit_info,
     }

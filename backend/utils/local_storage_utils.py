@@ -11,7 +11,7 @@ def _get_category_folder(category: str) -> str:
     """
     Returns the folder name for a given image category.
     """
-    valid_categories = {'user', 'character', 'scene', 'persona'}
+    valid_categories = {'user', 'character', 'scene', 'persona', 'generated'}
     if category not in valid_categories:
         raise ValueError(f"Invalid category: {category}. Must be one of {valid_categories}")
     return os.path.join(BASE_IMAGE_DIR, category + 's')  # e.g., 'users', 'characters', etc.
