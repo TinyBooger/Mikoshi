@@ -3,6 +3,7 @@ import { useNavigate, useLocation, useOutletContext } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import DiscoverMasonryCard from '../components/DiscoverMasonryCard';
+import DiscoverMasonryGrid from '../components/DiscoverMasonryGrid';
 import UserCard from '../components/UserCard';
 import { useBrowseFeed, useFollowingFeed } from '../hooks/useBrowseFeed';
 import { useFollowingIds, useLikedOverlay } from '../hooks/useInteractions';
@@ -25,7 +26,7 @@ const SKELETON_KEYS = Array.from({ length: 10 }, (_, index) => index);
 // Placeholders drawn with the real card geometry, so switching from skeleton to
 // data does not move anything.
 const BrowseMasonrySkeleton = () => (
-  <div className="browse-masonry" aria-hidden="true">
+  <DiscoverMasonryGrid ariaHidden>
     {SKELETON_KEYS.map((index) => (
       <div key={index} className="browse-entity-card">
         <div className={`browse-skeleton-card browse-skeleton-card--${(index % 4) + 1}`}>
@@ -35,7 +36,7 @@ const BrowseMasonrySkeleton = () => (
         </div>
       </div>
     ))}
-  </div>
+  </DiscoverMasonryGrid>
 );
 
 const BrowseListSkeleton = () => (
@@ -1017,7 +1018,7 @@ function BrowsePage() {
                 )}
               </div>
             ) : (
-              <div className="browse-masonry">
+              <DiscoverMasonryGrid>
                 {entities.map((entity, index) => (
                   <div key={entity.id} className="browse-entity-card">
                     <DiscoverMasonryCard
@@ -1030,7 +1031,7 @@ function BrowsePage() {
                     />
                   </div>
                 ))}
-              </div>
+              </DiscoverMasonryGrid>
             )}
           </section>
         )}
@@ -1070,13 +1071,13 @@ function BrowsePage() {
               </div>
             </div>
           ) : (
-            <div className="browse-masonry">
+            <DiscoverMasonryGrid>
               {feedEntities.map(entity => (
                 <div key={`${entity.type}-${entity.id}`} className="browse-entity-card">
                   <DiscoverMasonryCard type={entity.type} entity={entity} />
                 </div>
               ))}
-            </div>
+            </DiscoverMasonryGrid>
           )}
           {isFeedLoadingMore && (
             <div className="text-center my-4">

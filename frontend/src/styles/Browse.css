@@ -1,15 +1,7 @@
-/* Let the available width determine the masonry column count without React
-   needing to know the viewport before the first paint. */
 .browse-masonry {
-  column-width: 220px;
-  column-count: auto;
-  column-gap: 16px;
+  --browse-column-width: 220px;
+  --browse-column-gap: 16px;
   width: 100%;
-}
-
-.browse-masonry > * {
-  break-inside: avoid;
-  margin-bottom: 16px;
 }
 
 .browse-entity-card {
@@ -22,18 +14,14 @@
 
 @media (max-width: 1200px) {
   .browse-masonry {
-    column-width: 200px;
+    --browse-column-width: 200px;
   }
 }
 
 @media (max-width: 767px) {
   .browse-masonry {
-    column-width: 150px;
-    column-gap: 10px;
-  }
-
-  .browse-masonry > * {
-    margin-bottom: 10px;
+    --browse-column-width: 150px;
+    --browse-column-gap: 10px;
   }
 }
 

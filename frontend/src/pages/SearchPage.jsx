@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 import { useNavigate, useLocation, useOutletContext } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import DiscoverMasonryCard from '../components/DiscoverMasonryCard';
+import DiscoverMasonryGrid from '../components/DiscoverMasonryGrid';
 import UserCard from '../components/UserCard';
 import { AuthContext } from '../components/AuthProvider';
 import PageWrapper from '../components/PageWrapper';
@@ -184,7 +185,6 @@ function SearchPage() {
     setShowSearchSuggestions(false);
   };
 
-  const masonryColumnCount = Math.max(2, Math.floor(viewportWidth / 260));
   const isMobile = viewportWidth < 768;
   const currentSortOptions = activeMainTab === 'users' ? USER_SORT_OPTIONS : SUBTABS;
   const activeSortOption = currentSortOptions.find(option => option.key === activeSubTab);
@@ -201,15 +201,6 @@ function SearchPage() {
     : (activeSortOption?.label || t('common.sort'));
   const activeMainTabIndex = Math.max(0, MAIN_TABS.findIndex(tab => tab.key === activeMainTab));
   const isPopularSortActive = activeSubTab === 'popular';
-
-  // Keep the search feed masonry layout while adapting its column count to the viewport.
-  const masonryColumns = useMemo(() => {
-    const columns = Array.from({ length: masonryColumnCount }, () => []);
-    entities.forEach((entity, index) => {
-      columns[index % masonryColumnCount].push(entity);
-    });
-    return columns;
-  }, [entities, masonryColumnCount]);
 
   useEffect(() => {
     const fromIndex = previousMainTabIndexRef.current;
@@ -965,24 +956,13 @@ function SearchPage() {
                 )}
               </div>
             ) : (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: `repeat(${masonryColumnCount}, minmax(0, 1fr))`,
-                  gap: '16px',
-                  width: '100%',
-                }}
-              >
-                {masonryColumns.map((column, columnIndex) => (
-                  <div key={columnIndex} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    {column.map(entity => (
-                      <div key={entity.id} className="browse-entity-card">
-                        <DiscoverMasonryCard type={activeMainTab.slice(0, -1)} entity={entity} />
-                      </div>
-                    ))}
+              <DiscoverMasonryGrid>
+                {entities.map(entity => (
+                  <div key={entity.id} className="browse-entity-card">
+                    <DiscoverMasonryCard type={activeMainTab.slice(0, -1)} entity={entity} />
                   </div>
                 ))}
-              </div>
+              </DiscoverMasonryGrid>
             )}
           </section>
         )}
