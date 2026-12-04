@@ -36,10 +36,34 @@ import ModelSelect from '../components/ModelSelect';
 import BanNotice from '../components/BanNotice';
 import { WALLPAPER_OPTIONS } from '../utils/chatPageConstants';
 import { resolveBackgroundPresetId } from '../utils/backgroundPresets';
-import presetMale1 from '../assets/images/male_1.png';
-import presetMale2 from '../assets/images/male_2.png';
-import presetFemale1 from '../assets/images/female_1.png';
-import presetFemale2 from '../assets/images/female_2.png';
+import characterDefault1 from '../assets/images/character_default_1.png';
+import characterDefault2 from '../assets/images/character_default_2.png';
+import characterDefault3 from '../assets/images/character_default_3.png';
+import characterDefault4 from '../assets/images/character_default_4.png';
+import characterDefault5 from '../assets/images/character_default_5.png';
+import characterDefault6 from '../assets/images/character_default_6.png';
+import characterDefault7 from '../assets/images/character_default_7.png';
+import characterDefault8 from '../assets/images/character_default_8.png';
+import characterDefault9 from '../assets/images/character_default_9.png';
+
+const DEFAULT_PICTURES = [
+  { name: 'character_default_1', src: characterDefault1, label: '默认图片 1' },
+  { name: 'character_default_2', src: characterDefault2, label: '默认图片 2' },
+  { name: 'character_default_3', src: characterDefault3, label: '默认图片 3' },
+  { name: 'character_default_4', src: characterDefault4, label: '默认图片 4' },
+  { name: 'character_default_5', src: characterDefault5, label: '默认图片 5' },
+  { name: 'character_default_6', src: characterDefault6, label: '默认图片 6' },
+  { name: 'character_default_7', src: characterDefault7, label: '默认图片 7' },
+  { name: 'character_default_8', src: characterDefault8, label: '默认图片 8' },
+  { name: 'character_default_9', src: characterDefault9, label: '默认图片 9' },
+];
+
+const fetchDefaultPictureFile = async (src, filename) => {
+  const response = await fetch(src);
+  if (!response.ok) throw new Error('Failed to load default character picture');
+  const blob = await response.blob();
+  return new File([blob], filename, { type: blob.type || 'image/png' });
+};
 
 // Drafts saved before the persona + long_description merge still carry the old
 // shape. Fold them into the new `description` field when restoring.
@@ -242,29 +266,16 @@ export default function CharacterFormPage() {
   const [isImportingCard, setIsImportingCard] = useState(false);
   const [cardImportNotice, setCardImportNotice] = useState('');
   const [selectedDefaultPicture, setSelectedDefaultPicture] = useState(null);
+  const defaultPictureRequestRef = useRef(0);
   const [backgroundPicture, setBackgroundPicture] = useState(null);
   const [backgroundPreview, setBackgroundPreview] = useState(null);
   const [showImageGen, setShowImageGen] = useState(false);
-  const DEFAULT_PICTURES = [
-    { name: 'male_1', src: presetMale1, label: 'Male 1' },
-    { name: 'male_2', src: presetMale2, label: 'Male 2' },
-    { name: 'female_1', src: presetFemale1, label: 'Female 1' },
-    { name: 'female_2', src: presetFemale2, label: 'Female 2' },
-  ];
-  const handleSelectDefaultPicture = async (src, filename) => {
-    if (selectedDefaultPicture === src) {
-      // Deselect
-      setSelectedDefaultPicture(null);
-      setPicture(null);
-      setPicturePreview(null);
-      setAvatarPicture(null);
-      setAvatarPreview(null);
-      return;
-    }
+  const handleSelectDefaultPicture = useCallback(async (src, filename) => {
+    const requestId = ++defaultPictureRequestRef.current;
+    setSelectedDefaultPicture(src);
     try {
-      const response = await fetch(src);
-      const blob = await response.blob();
-      const file = new File([blob], filename, { type: blob.type || 'image/png' });
+      const file = await fetchDefaultPictureFile(src, filename);
+      if (requestId !== defaultPictureRequestRef.current) return;
       setPicture(file);
       setAvatarPicture(file);
       setPicturePreview(src);
@@ -274,9 +285,12 @@ export default function CharacterFormPage() {
       setRawSelectedFile(null);
       setShowCrop(false);
     } catch (err) {
-      toast.show('加载默认图片失败', { type: 'error' });
+      if (requestId === defaultPictureRequestRef.current) {
+        setSelectedDefaultPicture(null);
+        toast.show('加载默认图片失败', { type: 'error' });
+      }
     }
-  };
+  }, [toast]);
   const [isImprovisingGreeting, setIsImprovisingGreeting] = useState(false);
   const greetingRefs = useRef(new Map());
   const autoResizeTextarea = (el) => {
@@ -533,6 +547,7 @@ export default function CharacterFormPage() {
       }));
       setIsImprovisingGreeting(false);
       if (importedPicture) {
+        defaultPictureRequestRef.current += 1;
         const reader = new FileReader();
         const preview = await new Promise((resolve, reject) => {
           reader.onload = () => resolve(reader.result);
@@ -633,9 +648,41 @@ export default function CharacterFormPage() {
       toast.show('请至少添加一条开场白，或启用 AI 生成开场白。', { type: 'error' });
       return;
     }
-    if (!picture && !selectedDefaultPicture && !picturePreview) {
-      toast.show('请上传或选择角色封面图片', { type: 'error' });
-      return;
+    let submitPicture = picture;
+    let submitAvatarPicture = avatarPicture;
+    if (!submitPicture && (!picturePreview || selectedDefaultPicture)) {
+      const selectedPicture = DEFAULT_PICTURES.find(item => item.src === selectedDefaultPicture);
+      const defaultPicture = selectedPicture
+        || DEFAULT_PICTURES[Math.floor(Math.random() * DEFAULT_PICTURES.length)];
+      const requestId = ++defaultPictureRequestRef.current;
+      setIsSubmitting(true);
+      try {
+        submitPicture = await fetchDefaultPictureFile(
+          defaultPicture.src,
+          `${defaultPicture.name}.png`
+        );
+        if (requestId !== defaultPictureRequestRef.current) {
+          setIsSubmitting(false);
+          toast.show('图片已更改，请再次提交。', { type: 'error' });
+          return;
+        }
+        submitAvatarPicture = submitPicture;
+        setPicture(submitPicture);
+        setAvatarPicture(submitAvatarPicture);
+        setPicturePreview(defaultPicture.src);
+        setAvatarPreview(defaultPicture.src);
+        setPictureAspectRatio(1);
+        setSelectedDefaultPicture(defaultPicture.src);
+      } catch (error) {
+        if (requestId === defaultPictureRequestRef.current) {
+          setSelectedDefaultPicture(null);
+          toast.show('加载默认图片失败', { type: 'error' });
+        } else {
+          toast.show('图片已更改，请再次提交。', { type: 'error' });
+        }
+        setIsSubmitting(false);
+        return;
+      }
     }
     const trimmedDescription = charData.description.trim();
     const formData = new FormData();
@@ -680,8 +727,8 @@ export default function CharacterFormPage() {
     formData.append("time_awareness", String(charData.time_awareness !== false));
     formData.append("is_public", String(!!charData.is_public));
     formData.append("is_forkable", String(!!charData.is_forkable));
-    if (picture) formData.append("picture", picture);
-    if (avatarPicture) formData.append("avatar_picture", avatarPicture);
+    if (submitPicture) formData.append("picture", submitPicture);
+    if (submitAvatarPicture) formData.append("avatar_picture", submitAvatarPicture);
     // Background
     const bgConfig = (() => {
       try { return JSON.parse(charData.background); } catch (_) { return { type: 'none' }; }
@@ -921,15 +968,15 @@ export default function CharacterFormPage() {
             </div>
           )}
 
-          {/* 角色图片 (mandatory) */}
+          {/* 角色图片 */}
           <FormPictureField
             id="character-picture-upload"
             label="角色图片"
-            required
             preview={picturePreview}
             aspectRatio={pictureAspectRatio}
             onAspectRatioChange={setPictureAspectRatio}
             onSelectFile={(file, dataUrl) => {
+              defaultPictureRequestRef.current += 1;
               setPicture(file);
               setSelectedDefaultPicture(null);
               setPicturePreview(dataUrl);
@@ -944,7 +991,7 @@ export default function CharacterFormPage() {
             footer={
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
                 <small className="text-muted" style={{ margin: 0 }}>
-                  或选择默认图片，将同时用作封面和头像
+                  默认图片将同时用作封面和头像
                 </small>
                 <button
                   type="button"
@@ -1764,6 +1811,7 @@ export default function CharacterFormPage() {
         onClose={() => setShowImageGen(false)}
         defaultPrompt={buildImagePrompt()}
         onGenerated={({ file, dataUrl }) => {
+          defaultPictureRequestRef.current += 1;
           setPicture(file);
           setPicturePreview(dataUrl);
           setAvatarPicture(file);

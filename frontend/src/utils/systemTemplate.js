@@ -9,6 +9,7 @@ export function buildSystemMessage(
   personaDescription = null,
   personaName = null,
   scene = null,
+  sceneName = null,
   profileName = null
 ) {
   // Character-authored text may contain {{char}} / {{user}} placeholders.
@@ -40,18 +41,16 @@ export function buildSystemMessage(
     ? `[对话示例]\n${resolvedExampleMessages}\n[/对话示例]` 
     : '';
 
-  // Context information (user persona and scene)
-  let contextInfo = '';
-  if (personaDescription || scene) {
-    contextInfo = `[情境]\n`;
-    if (personaName || personaDescription) {
-      contextInfo += `用户：${personaName ? personaName + ' - ' : ''}${personaDescription || ''}\n`;
-    }
-    if (scene) {
-      contextInfo += `场景：${scene}\n`;
-    }
-    contextInfo += `[/情境]`;
-  }
+  // Keep names explicit and independent of descriptions so they're always
+  // available to the character, including when a description is empty.
+  const contextLines = [];
+  if (personaName) contextLines.push(`用户自设名称：${personaName}`);
+  if (personaDescription) contextLines.push(`用户自设设定：${personaDescription}`);
+  if (sceneName) contextLines.push(`场景名称：${sceneName}`);
+  if (scene) contextLines.push(`场景设定：${scene}`);
+  const contextInfo = contextLines.length
+    ? `[情境]\n${contextLines.join('\n')}\n请始终记住以上名称，即使描述中没有提到。\n[/情境]`
+    : '';
 
   // Main completion prompt
   const completionPrompt = characterName

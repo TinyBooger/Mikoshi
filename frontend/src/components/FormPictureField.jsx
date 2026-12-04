@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import FormFieldLabel from './FormFieldLabel';
 
 const ACCEPTED_FORMATS = '支持 JPG / PNG / GIF / WebP / BMP / TIFF';
@@ -33,6 +33,7 @@ export default function FormPictureField({
     reader.onload = () => onSelectFile(file, reader.result);
     reader.readAsDataURL(file);
   };
+  const [isPresetPaletteOpen, setIsPresetPaletteOpen] = useState(false);
 
   return (
     <div className="mb-4">
@@ -141,55 +142,102 @@ export default function FormPictureField({
       </div>
 
       {presets.length > 0 && (
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          {presets.map(pic => {
-            const selected = selectedPreset === pic.src;
-            return (
-              <div
-                key={pic.name}
-                onClick={() => onSelectPreset(pic.src, `${pic.name}.png`)}
-                title={selected ? `${pic.label} — 点击取消选择` : pic.label}
-                style={{
-                  position: 'relative',
-                  width: 80,
-                  height: 80,
-                  borderRadius: 12,
-                  cursor: 'pointer',
-                  border: selected ? '3px solid #7c3aed' : '2px solid #e9ecef',
-                  boxShadow: selected ? '0 0 0 3px rgba(124, 58, 237, 0.25)' : 'none',
-                  transition: 'border 0.15s, box-shadow 0.15s',
-                  flexShrink: 0,
-                }}
-              >
-                <div style={{ width: '100%', height: '100%', borderRadius: 12, overflow: 'hidden' }}>
-                  <img src={pic.src} alt={pic.label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                </div>
-                {selected && (
-                  <div
+        <div style={{ width: '100%', maxWidth: 360, marginBottom: 8 }}>
+          <button
+            type="button"
+            aria-expanded={isPresetPaletteOpen}
+            aria-controls={`${id}-preset-palette`}
+            onClick={() => setIsPresetPaletteOpen(open => !open)}
+            style={{
+              display: 'flex',
+              width: '100%',
+              minHeight: 44,
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '0.55rem 0.75rem',
+              color: '#51466f',
+              background: '#fff',
+              border: '1px solid #e2deeb',
+              borderRadius: 10,
+              fontSize: '0.9rem',
+              fontWeight: 600,
+              textAlign: 'left',
+              cursor: 'pointer',
+            }}
+          >
+            <span>
+              <i className="bi bi-images" aria-hidden="true" style={{ marginRight: 8 }}></i>
+              {selectedPreset ? '更换默认图片' : '选择默认图片'}
+            </span>
+            <i className={`bi bi-chevron-${isPresetPaletteOpen ? 'up' : 'down'}`} aria-hidden="true"></i>
+          </button>
+          {isPresetPaletteOpen && (
+            <div
+              id={`${id}-preset-palette`}
+              role="group"
+              aria-label="默认图片"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(60px, 1fr))',
+                gap: 8,
+                marginTop: 10,
+              }}
+            >
+              {presets.map(pic => {
+                const selected = selectedPreset === pic.src;
+                return (
+                  <button
+                    key={pic.name}
+                    type="button"
+                    aria-label={pic.label}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      onSelectPreset(pic.src, `${pic.name}.png`);
+                    }}
                     style={{
-                      position: 'absolute',
-                      top: -6,
-                      right: -6,
-                      width: 20,
-                      height: 20,
-                      borderRadius: '50%',
-                      background: '#7c3aed',
-                      color: '#fff',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      lineHeight: 1,
-                      pointerEvents: 'none',
+                      position: 'relative',
+                      width: '100%',
+                      aspectRatio: '1 / 1',
+                      padding: 0,
+                      overflow: 'hidden',
+                      borderRadius: 12,
+                      cursor: 'pointer',
+                      border: selected ? '3px solid #7c3aed' : '2px solid #e9ecef',
+                      boxShadow: selected ? '0 0 0 3px rgba(124, 58, 237, 0.25)' : 'none',
+                      background: '#fff',
+                      transition: 'border 0.15s, box-shadow 0.15s',
                     }}
                   >
-                    ×
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                    <img src={pic.src} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    {selected && (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          top: 3,
+                          right: 3,
+                          width: 20,
+                          height: 20,
+                          borderRadius: '50%',
+                          background: '#7c3aed',
+                          color: '#fff',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.7rem',
+                          lineHeight: 1,
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        ✓
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

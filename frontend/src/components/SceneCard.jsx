@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import defaultPicture from '../assets/images/default-picture.png';
+import defaultScene from '../assets/images/default-scene.svg';
 
 /**
  * SceneCard - Horizontal card with image (top) and condensed text (bottom)
@@ -26,6 +27,7 @@ export default function SceneCard({ type, entity, onClick, disableClick = false 
 
   // Extract common fields
   const { id, name, picture, creator_name, views, likes } = entity;
+  const fallbackPicture = type === 'scene' ? defaultScene : defaultPicture;
 
   // Type-specific description
   let description = '';
@@ -185,7 +187,7 @@ export default function SceneCard({ type, entity, onClick, disableClick = false 
           </div>
         )}
         <img
-          src={picture ? `${window.API_BASE_URL.replace(/\/$/, '')}/${String(picture).replace(/^\//, '')}` : defaultPicture}
+          src={picture ? `${window.API_BASE_URL.replace(/\/$/, '')}/${String(picture).replace(/^\//, '')}` : fallbackPicture}
           alt={name}
           style={{
             width: '100%',

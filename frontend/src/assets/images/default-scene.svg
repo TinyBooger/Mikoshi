@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="400" y1="0" x2="400" y2="450" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DDF5F2"/>
+      <stop offset="1" stop-color="#F0E7FF"/>
+    </linearGradient>
+    <linearGradient id="water" x1="400" y1="250" x2="400" y2="450" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A9DEDA"/>
+      <stop offset="1" stop-color="#78C5C3"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h800v450H0z"/>
+  <circle cx="650" cy="105" r="44" fill="#FFD89A"/>
+  <path d="M0 260 155 105l128 129 142-157 165 174 104-102 106 108v193H0V260Z" fill="#C5CBE8"/>
+  <path d="m97 163 58-58 58 59-33-13-25 16-22-16-36 12Zm267-20 61-66 66 73-43-15-23 17-22-13-39 4Zm296 30 55-54 57 59-39-13-21 14-20-13-32 7Z" fill="#F8F6FF"/>
+  <path d="M0 280c116-43 222-42 320 2 95 43 171 43 259 3 82-37 153-40 221-10v175H0V280Z" fill="url(#water)"/>
+  <path d="M0 322c95-39 183-38 271 2 90 40 170 41 258 3 102-45 188-44 271 4v119H0V322Z" fill="#A8D3A5"/>
+  <path d="M0 390c113-28 214-19 303 26 86 43 174 43 262 3 88-40 167-48 235-25v56H0v-60Z" fill="#87BE98"/>
+</svg>

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import defaultPicture from '../assets/images/default-picture.png';
 import defaultAvatar from '../assets/images/default-avatar.png';
+import defaultScene from '../assets/images/default-scene.svg';
 import { AuthContext } from './AuthProvider';
 
 /**
@@ -132,6 +133,9 @@ export default function EntityCard({
     : defaultAvatar;
 
   const clickSuppressed = disableClick;
+  const fallbackPicture = type === 'persona'
+    ? defaultAvatar
+    : type === 'scene' ? defaultScene : defaultPicture;
   const isOwnPersona = type === 'persona' && !!(userData && String(userData.id) === String(creator_id));
   const isAdvancedCharacter = type === 'character' && entity?.context_label === 'advanced';
 
@@ -385,11 +389,11 @@ export default function EntityCard({
           )}
         </div>
         <img
-          src={picture ? `${window.API_BASE_URL.replace(/\/$/, '')}/${picture.replace(/^\//, '')}` : defaultPicture}
+          src={picture ? `${window.API_BASE_URL.replace(/\/$/, '')}/${picture.replace(/^\//, '')}` : fallbackPicture}
           alt={name}
           onError={(event) => {
             event.currentTarget.onerror = null;
-            event.currentTarget.src = defaultPicture;
+            event.currentTarget.src = fallbackPicture;
           }}
           style={{
             width: '100%',

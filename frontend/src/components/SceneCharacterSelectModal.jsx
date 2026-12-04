@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import EntityCard from './EntityCard';
-import defaultPic from '../assets/images/default-picture.png';
 
 export default function SceneCharacterSelectModal({
   show,
@@ -255,7 +254,6 @@ export default function SceneCharacterSelectModal({
                     id: 'scene-placeholder',
                     name: t('scene_select_modal.scene'),
                     intro: t('scene_select_modal.title_fallback'),
-                    picture: defaultPic,
                   }}
                   disableClick={true}
                 />

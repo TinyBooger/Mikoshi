@@ -1,5 +1,6 @@
 import React from 'react';
 import defaultPic from '../assets/images/default-picture.png';
+import defaultScene from '../assets/images/default-scene.svg';
 
 /**
  * Welcome card shown at the top of a new chat.
@@ -48,7 +49,7 @@ export default function ChatWelcomeCard({
     null;
   const welcomeImageSrc = welcomeImageRaw
     ? `${window.API_BASE_URL.replace(/\/$/, '')}/${String(welcomeImageRaw).replace(/^\//, '')}`
-    : defaultPic;
+    : sceneName ? defaultScene : defaultPic;
   const welcomeImageAlt = sceneName || charName || 'Character';
 
   return (

@@ -130,14 +130,20 @@ Mikoshi-MonoRepo
 │  │  ├─ App.jsx
 │  │  ├─ assets
 │  │  │  └─ images
+│  │  │     ├─ character_default_1.png
+│  │  │     ├─ character_default_2.png
+│  │  │     ├─ character_default_3.png
+│  │  │     ├─ character_default_4.png
+│  │  │     ├─ character_default_5.png
+│  │  │     ├─ character_default_6.png
+│  │  │     ├─ character_default_7.png
+│  │  │     ├─ character_default_8.png
+│  │  │     ├─ character_default_9.png
 │  │  │     ├─ default-avatar.png
 │  │  │     ├─ default-picture.png
-│  │  │     ├─ female_1.png
-│  │  │     ├─ female_2.png
+│  │  │     ├─ default-scene.svg
 │  │  │     ├─ logo.png
-│  │  │     ├─ logo_text.png
-│  │  │     ├─ male_1.png
-│  │  │     └─ male_2.png
+│  │  │     └─ logo_text.png
 │  │  ├─ components
 │  │  │  ├─ AdminRoute.jsx
 │  │  │  ├─ AuthLayout.jsx

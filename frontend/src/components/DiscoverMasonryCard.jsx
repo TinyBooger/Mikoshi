@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import defaultPicture from '../assets/images/default-picture.png';
 import defaultAvatar from '../assets/images/default-avatar.png';
+import defaultScene from '../assets/images/default-scene.svg';
 import { AuthContext } from './AuthProvider';
 import { useLikeToggle } from '../hooks/useInteractions';
 import { getCachedImageSize, rememberImageSize } from '../lib/imageSizes';
@@ -127,9 +128,12 @@ export default function DiscoverMasonryCard({
     : defaultAvatar;
 
   const clickSuppressed = disableClick;
+  const fallbackPicture = type === 'persona'
+    ? defaultAvatar
+    : type === 'scene' ? defaultScene : defaultPicture;
   const imageUrl = picture
     ? `${creatorAvatarBase}/${String(picture).replace(/^\//, '')}`
-    : defaultPicture;
+    : fallbackPicture;
   const [measuredSize, setMeasuredSize] = useState(() => getCachedImageSize(imageUrl));
   const intrinsicSize = readImageIntrinsicSize(entity);
   const boxSize = intrinsicSize || measuredSize;
@@ -390,7 +394,7 @@ export default function DiscoverMasonryCard({
           }}
           onError={(event) => {
             event.currentTarget.onerror = null;
-            event.currentTarget.src = defaultPicture;
+            event.currentTarget.src = fallbackPicture;
           }}
           style={{
             width: '100%',

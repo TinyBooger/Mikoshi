@@ -13,6 +13,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import ShareCharacterDialog from '../components/share/ShareCharacterDialog';
 import defaultPicture from '../assets/images/default-picture.png';
 import defaultAvatar from '../assets/images/default-avatar.png';
+import defaultScene from '../assets/images/default-scene.svg';
 import { normalizeExampleMessage } from '../utils/exampleMessages';
 
 export default function EntityDetailPage() {
@@ -299,7 +300,9 @@ export default function EntityDetailPage() {
   const isOwner = userData?.id === entity.creator_id;
   const isAppealUnderReview = !!entity?.appeal_under_review;
   const disableEditForAppealReview = isOwner && !!entity?.moderation_status && isAppealUnderReview;
-  const picture = entity.picture ? `${window.API_BASE_URL.replace(/\/$/, '')}/${String(entity.picture).replace(/^\//, '')}` : defaultPicture;
+  const picture = entity.picture
+    ? `${window.API_BASE_URL.replace(/\/$/, '')}/${String(entity.picture).replace(/^\//, '')}`
+    : type === 'persona' ? defaultAvatar : type === 'scene' ? defaultScene : defaultPicture;
   const creatorAvatar = entity.creator_profile_pic
     ? `${window.API_BASE_URL.replace(/\/$/, '')}/${String(entity.creator_profile_pic).replace(/^\//, '')}`
     : defaultAvatar;

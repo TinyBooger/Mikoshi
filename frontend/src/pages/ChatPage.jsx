@@ -310,6 +310,7 @@ export default function ChatPage() {
       persona?.description || null,
       persona?.name || null,
       scene?.description || null,
+      scene?.name || null,
       userData?.name || null
     )
   }), [selectedCharacter, selectedScene, selectedPersona, userData?.name]);

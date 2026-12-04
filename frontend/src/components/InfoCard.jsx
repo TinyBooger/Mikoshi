@@ -5,6 +5,7 @@ import { useContext } from 'react';
 import { AuthContext } from './AuthProvider';
 import defaultPic from '../assets/images/default-picture.png';
 import defaultAvatar from '../assets/images/default-avatar.png';
+import defaultScene from '../assets/images/default-scene.svg';
 
 export default function InfoCard({
   character,
@@ -34,6 +35,7 @@ export default function InfoCard({
   const entity = scene || character || {};
   // Determine entity type for field mapping (mutually exclusive: scene > character)
   const entityType = scene ? 'scene' : character ? 'character' : null;
+  const fallbackPicture = entityType === 'scene' ? defaultScene : defaultPic;
   const resolvedAvatar = entity.avatar_picture || entity.picture;
   const resolvedPortrait = entityType === 'character' && entity.picture
     ? `${window.API_BASE_URL.replace(/\/$/, '')}/${String(entity.picture).replace(/^\//, '')}`
@@ -137,7 +139,7 @@ export default function InfoCard({
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           {!(showCompactDetails && resolvedPortrait) && (
             <img
-              src={resolvedAvatar ? `${window.API_BASE_URL.replace(/\/$/, '')}/${String(resolvedAvatar).replace(/^\//, '')}` : defaultPic}
+              src={resolvedAvatar ? `${window.API_BASE_URL.replace(/\/$/, '')}/${String(resolvedAvatar).replace(/^\//, '')}` : fallbackPicture}
               alt={resolvedName || 'Avatar'}
               title={canOpenDetail ? resolvedName : undefined}
               onClick={canOpenDetail ? handleOpenDetail : undefined}
@@ -296,7 +298,7 @@ export default function InfoCard({
       <div style={{ marginBottom: '1.6rem' }}>
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <img
-            src={resolvedAvatar ? `${window.API_BASE_URL.replace(/\/$/, '')}/${resolvedAvatar.replace(/^\//, '')}` : defaultPic}
+            src={resolvedAvatar ? `${window.API_BASE_URL.replace(/\/$/, '')}/${resolvedAvatar.replace(/^\//, '')}` : fallbackPicture}
             alt={resolvedName || 'Avatar'}
             title={canOpenDetail ? resolvedName : undefined}
             onClick={canOpenDetail ? handleOpenDetail : undefined}
