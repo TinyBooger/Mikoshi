@@ -186,14 +186,14 @@ export default function UserStatsPage() {
     {
       title: 'D1 Retention',
       value: `${Number(metrics.d1_retention || 0).toFixed(2)}%`,
-      subtitle: 'Cohort next-day retention',
+      subtitle: 'Returned at least 1 day after registration',
       border: 'secondary',
       icon: 'bi-calendar-check',
     },
     {
       title: 'D7 Retention',
       value: `${Number(metrics.d7_retention || 0).toFixed(2)}%`,
-      subtitle: 'Cohort day-7 retention',
+      subtitle: 'Returned at least 7 days after registration',
       border: 'dark',
       icon: 'bi-calendar-week',
     },

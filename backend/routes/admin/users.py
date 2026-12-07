@@ -69,10 +69,10 @@ def get_user_data_stats(
     """Get user-centric platform statistics for admin analytics."""
     now = datetime.now(UTC)
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_date = today_start.date()
     yesterday_start = today_start - timedelta(days=1)
     seven_days_ago = today_start - timedelta(days=7)
     thirty_days_ago = today_start - timedelta(days=30)
-    eight_days_ago = today_start - timedelta(days=8)
 
     total_users = db.query(func.count(User.id)).scalar() or 0
 
@@ -161,62 +161,42 @@ def get_user_data_stats(
 
     total_chat_sessions = db.query(func.count(ChatHistory.id)).scalar() or 0
 
-    registrations = db.query(
-        AuditLog.user_id,
-        func.date(AuditLog.timestamp)
-    ).filter(
-        AuditLog.action == "register",
-        AuditLog.user_id.isnot(None),
-        AuditLog.timestamp >= eight_days_ago
+    retention_users = db.query(User.id, User.created_at).filter(
+        User.created_at.isnot(None)
     ).all()
 
-    activity_dates: Dict[str, set] = {}
-
-    login_activity = db.query(
-        AuditLog.user_id,
-        func.date(AuditLog.timestamp)
-    ).filter(
-        AuditLog.action == "login",
-        AuditLog.user_id.isnot(None),
-        AuditLog.timestamp >= eight_days_ago
-    ).all()
-
-    chat_activity = db.query(
+    latest_chat_activity = db.query(
         ChatHistory.user_id,
-        func.date(ChatHistory.last_updated)
+        func.max(ChatHistoryMessage.created_at)
+    ).join(
+        ChatHistoryMessage,
+        ChatHistoryMessage.chat_id == ChatHistory.chat_id,
     ).filter(
-        ChatHistory.last_updated >= eight_days_ago
-    ).all()
+        ChatHistoryMessage.role == "user",
+    ).group_by(ChatHistory.user_id).all()
+    latest_chat_activity_by_user = dict(latest_chat_activity)
 
-    for user_id, activity_date in login_activity + chat_activity:
-        if not user_id or activity_date is None:
-            continue
-        if user_id not in activity_dates:
-            activity_dates[user_id] = set()
-        activity_dates[user_id].add(activity_date)
-
-    today_date = today_start.date()
     d1_eligible = 0
     d1_retained = 0
     d7_eligible = 0
     d7_retained = 0
 
-    for user_id, register_date in registrations:
-        if not user_id or register_date is None:
+    for user_id, registered_at in retention_users:
+        if not user_id or registered_at is None:
             continue
 
-        user_activity_dates = activity_dates.get(user_id, set())
+        last_chat_activity = latest_chat_activity_by_user.get(user_id)
+        d1_threshold = registered_at + timedelta(days=1)
+        d7_threshold = registered_at + timedelta(days=7)
 
-        d1_date = register_date + timedelta(days=1)
-        if d1_date <= today_date:
+        if d1_threshold <= now:
             d1_eligible += 1
-            if d1_date in user_activity_dates:
+            if last_chat_activity is not None and last_chat_activity >= d1_threshold:
                 d1_retained += 1
 
-        d7_date = register_date + timedelta(days=7)
-        if d7_date <= today_date:
+        if d7_threshold <= now:
             d7_eligible += 1
-            if d7_date in user_activity_dates:
+            if last_chat_activity is not None and last_chat_activity >= d7_threshold:
                 d7_retained += 1
 
     d1_retention = (d1_retained / d1_eligible * 100) if d1_eligible else 0
@@ -275,7 +255,7 @@ def get_user_data_stats(
         "top_daily_message_users": top_daily_message_users[:10],
         "notes": {
             "credit_usage": "Summed from daily ledger rows written from API response usage.",
-            "retention": "D1/D7 are cohort-based using register audit logs and login/chat activity dates.",
+            "retention": "D1/D7 count eligible users with at least one user-authored chat message at least 1/7 days after registration.",
         }
     }
 
