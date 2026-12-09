@@ -213,9 +213,22 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
   const toast = useToast();
   const importChatInputRef = React.useRef(null);
   const wallpaperUploadInputRef = React.useRef(null);
+  const chatMenuRefs = React.useRef(new Map());
   const [lastSavedConfig, setLastSavedConfig] = React.useState(() =>
     JSON.parse(JSON.stringify(advancedChatConfig)),
   );
+  React.useEffect(() => {
+    if (menuOpenId === null) return undefined;
+
+    const handleOutsidePointerDown = (event) => {
+      if (!chatMenuRefs.current.get(menuOpenId)?.contains(event.target)) {
+        setMenuOpenId(null);
+      }
+    };
+
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  }, [menuOpenId, setMenuOpenId]);
   // Re-sync saved baseline when the character changes (parent pushes new config)
   React.useEffect(() => {
     setLastSavedConfig(JSON.parse(JSON.stringify(advancedChatConfig)));
@@ -316,7 +329,7 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
   // Fix: Toggle menu for chat history dropdown, prevent event bubbling
   const toggleMenu = (chatId, e) => {
     e.stopPropagation();
-    setMenuOpenId(menuOpenId === chatId ? null : chatId);
+    setMenuOpenId((currentMenuOpenId) => (currentMenuOpenId === chatId ? null : chatId));
   };
   const handleImportChatFile = (event) => {
     const file = event.target.files?.[0];
@@ -1180,7 +1193,13 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                             <small style={{ color: selectedChat?.chat_id === chat.chat_id ? '#6b6186' : '#8b859d', fontWeight: 500 }}>
                               {new Date(chat.last_updated).toLocaleDateString()}
                             </small>
-                            <div className="dropdown">
+                            <div
+                              className="dropdown"
+                              ref={(element) => {
+                                if (element) chatMenuRefs.current.set(chat.chat_id, element);
+                                else chatMenuRefs.current.delete(chat.chat_id);
+                              }}
+                            >
                               <button
                                 className="btn btn-sm btn-link text-muted p-0"
                                 onClick={(e) => toggleMenu(chat.chat_id, e)}
