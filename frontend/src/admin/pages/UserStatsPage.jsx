@@ -177,6 +177,13 @@ export default function UserStatsPage() {
       icon: 'bi-activity',
     },
     {
+      title: 'WAU',
+      value: metrics.wau ?? 0,
+      subtitle: 'Weekly active users (last 7 days)',
+      border: 'success',
+      icon: 'bi-calendar-week',
+    },
+    {
       title: 'Pro User Rate',
       value: `${Number(metrics.active_pro_user_rate || 0).toFixed(2)}%`,
       subtitle: `${metrics.active_pro_user_count || 0} active pro users`,
@@ -422,7 +429,6 @@ export default function UserStatsPage() {
             <div className="card-body">
               <h6>Additional helpful metrics</h6>
               <ul className="mb-0 text-muted">
-                <li>WAU: {metrics.wau ?? 0}</li>
                 <li>MAU: {metrics.mau ?? 0}</li>
                 <li>Total chat sessions: {metrics.total_chat_sessions ?? 0}</li>
                 <li>{data?.notes?.retention || ''}</li>
