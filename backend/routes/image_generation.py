@@ -66,9 +66,11 @@ ALLOWED_IMAGE_SIZES = {
 }
 DEFAULT_IMAGE_SIZE = "1328*1328"
 
-# DashScope silently truncates over-long prompts, so reject early instead of
-# paying for a mangled one.
-MAX_PROMPT_LENGTH = 800
+# Alibaba Bailian's official qwen-image-3.0 API contract recommends no more
+# than 4500 tokens for prompt. We enforce a conservative 4500-character limit
+# here because Python cannot tokenize provider text locally without the provider
+# tokenizer.
+MAX_PROMPT_LENGTH = 4500
 MAX_NEGATIVE_PROMPT_LENGTH = 500
 
 # NOTE: there is deliberately no DEFAULT_NEGATIVE_PROMPT here. The negative

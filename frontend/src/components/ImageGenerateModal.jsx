@@ -18,7 +18,9 @@ const SIZE_OPTIONS = [
   { value: '1664*928', label: '16:9', hint: '横长' },
 ];
 
-const MAX_PROMPT_LENGTH = 800;
+// Official Alibaba Bailian recommendation for qwen-image-3.0: no more than
+// 4500 prompt tokens. Characters are used as a conservative local limit.
+const MAX_PROMPT_LENGTH = 4500;
 const MAX_NEGATIVE_PROMPT_LENGTH = 500;
 
 // Recommended negative prompt, taken verbatim from the Aliyun/DashScope
