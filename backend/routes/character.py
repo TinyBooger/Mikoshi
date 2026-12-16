@@ -688,13 +688,14 @@ def get_popular_characters(
     short: bool = Query(True),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
     current_user: User = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
     # Anonymous responses are identical for every viewer, so they can be cached
     # in Redis and by nginx. Authenticated requests keep the per-user `liked`
     # flags and always go straight to the database.
-    cache_key = f"public:characters:popular:{int(short)}:{page}:{page_size}"
+    cache_key = f"public:characters:popular:{int(short)}:{page}:{page_size}:{tag or ''}"
     if current_user is None:
         cached = get_cached_text(cache_key)
         if cached is not None:
@@ -704,13 +705,15 @@ def get_popular_characters(
                 headers=PUBLIC_CACHE_HEADERS,
             )
 
-    total = db.query(Character).filter(Character.is_public == True).count()
     base_query = (
         db.query(Character, User.profile_pic.label("creator_profile_pic"))
         .outerjoin(User, Character.creator_id == User.id)
         .filter(Character.is_public == True)
         .order_by(((Character.views + Character.likes * 3) / (func.extract('epoch', func.now() - Character.created_time) / 86400.0 + 2)).desc())
     )
+    if tag:
+        base_query = base_query.filter(Character.tags.any(tag))
+    total = base_query.count()
     liked_ids = set()
     if current_user:
         liked_ids = {r.character_id for r in db.query(UserLikedCharacter.character_id).filter(UserLikedCharacter.user_id == current_user.id).all()}
@@ -746,10 +749,11 @@ def get_recommended_characters(
     short: bool = Query(True),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
     ):
-    items, total = get_cf_characters(db, current_user.id, page, page_size, short)
+    items, total = get_cf_characters(db, current_user.id, page, page_size, short, tag)
     liked_ids = {r.character_id for r in db.query(UserLikedCharacter.character_id).filter(UserLikedCharacter.user_id == current_user.id).all()}
     for char in items:
         char.liked = char.id in liked_ids
@@ -782,10 +786,11 @@ def get_recent_characters(
     short: bool = Query(True),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
     current_user: User = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
-    cache_key = f"public:characters:recent:{int(short)}:{page}:{page_size}"
+    cache_key = f"public:characters:recent:{int(short)}:{page}:{page_size}:{tag or ''}"
     if current_user is None:
         cached = get_cached_text(cache_key)
         if cached is not None:
@@ -795,13 +800,15 @@ def get_recent_characters(
                 headers=PUBLIC_CACHE_HEADERS,
             )
 
-    total = db.query(Character).filter(Character.is_public == True).count()
     base_query = (
         db.query(Character, User.profile_pic.label("creator_profile_pic"))
         .outerjoin(User, Character.creator_id == User.id)
         .filter(Character.is_public == True)
         .order_by(Character.created_time.desc())
     )
+    if tag:
+        base_query = base_query.filter(Character.tags.any(tag))
+    total = base_query.count()
     liked_ids = set()
     if current_user:
         liked_ids = {r.character_id for r in db.query(UserLikedCharacter.character_id).filter(UserLikedCharacter.user_id == current_user.id).all()}

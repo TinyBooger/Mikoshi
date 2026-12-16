@@ -19,6 +19,7 @@ from models import Character, Scene, Persona, User
 # ── Tunable constants ─────────────────────────────────────────────────────────
 SIMILAR_USER_LIMIT = 100   # how many "nearest neighbours" to consider
 MAX_CF_CANDIDATES  = 500   # cap on candidate pool before pagination
+REPEAT_CHARACTER_WEIGHT = 0.9
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ---------- pre-compiled SQL templates ----------
@@ -55,15 +56,19 @@ candidate_scores AS (
     SELECT uiw.character_id, SUM(su.similarity * uiw.weight) AS cf_score
       FROM user_item_weights uiw
       JOIN similar_users su ON uiw.user_id = su.user_id
-     WHERE uiw.character_id NOT IN (SELECT character_id FROM target_items)
      GROUP BY uiw.character_id
 )
-SELECT c.id, cs.cf_score
+SELECT c.id,
+       CASE
+         WHEN c.id IN (SELECT character_id FROM target_items)
+           THEN cs.cf_score * :repeat_character_weight
+         ELSE cs.cf_score
+       END AS adjusted_cf_score
   FROM characters c
   JOIN candidate_scores cs ON c.id = cs.character_id
  WHERE c.is_public = TRUE
    AND (c.moderation_status IS NULL OR c.moderation_status != 'takedown')
- ORDER BY cs.cf_score DESC, c.views DESC
+ ORDER BY adjusted_cf_score DESC, c.views DESC
  LIMIT :max_candidates
 """)
 
@@ -146,6 +151,19 @@ def _popular_order(model):
     ).desc()
 
 
+def _filter_tagged_candidates(db: Session, model, rows, tag: Optional[str]):
+    if not tag or not rows:
+        return rows
+    candidate_ids = [row[0] for row in rows]
+    tagged_ids = {
+        row[0]
+        for row in db.query(model.id)
+        .filter(model.id.in_(candidate_ids), model.tags.any(tag), model.is_public == True)
+        .all()
+    }
+    return [row for row in rows if row[0] in tagged_ids]
+
+
 # ---------- characters ----------
 
 def get_cf_characters(
@@ -154,6 +172,7 @@ def get_cf_characters(
     page: int,
     page_size: int,
     short: bool,
+    tag: Optional[str] = None,
 ) -> tuple[list, int]:
     """
     Returns (items: list[Character ORM], total: int).
@@ -165,11 +184,13 @@ def get_cf_characters(
             "user_id": user_id,
             "similar_user_limit": SIMILAR_USER_LIMIT,
             "max_candidates": MAX_CF_CANDIDATES,
+            "repeat_character_weight": REPEAT_CHARACTER_WEIGHT,
         },
     ).fetchall()
+    rows = _filter_tagged_candidates(db, Character, rows, tag)
 
     if not rows:
-        return _fallback_characters(db, page, page_size, short)
+        return _fallback_characters(db, page, page_size, short, tag)
 
     total = len(rows)
     page_rows = _paginate_rows(rows, page, page_size, short)
@@ -192,13 +213,17 @@ def get_cf_characters(
     return items, total
 
 
-def _fallback_characters(db: Session, page: int, page_size: int, short: bool) -> tuple[list, int]:
+def _fallback_characters(
+    db: Session, page: int, page_size: int, short: bool, tag: Optional[str] = None
+) -> tuple[list, int]:
     base = (
         db.query(Character, User.profile_pic.label("creator_profile_pic"))
         .outerjoin(User, Character.creator_id == User.id)
         .filter(Character.is_public == True)
         .order_by(_popular_order(Character))
     )
+    if tag:
+        base = base.filter(Character.tags.any(tag))
     total = base.count()
     limit = 10 if short else page_size
     offset = 0 if short else (page - 1) * page_size
@@ -217,6 +242,7 @@ def get_cf_scenes(
     page: int,
     page_size: int,
     short: bool,
+    tag: Optional[str] = None,
 ) -> tuple[list, int]:
     """
     Returns (items: list[Scene ORM], total: int).
@@ -230,9 +256,10 @@ def get_cf_scenes(
             "max_candidates": MAX_CF_CANDIDATES,
         },
     ).fetchall()
+    rows = _filter_tagged_candidates(db, Scene, rows, tag)
 
     if not rows:
-        return _fallback_scenes(db, page, page_size, short)
+        return _fallback_scenes(db, page, page_size, short, tag)
 
     total = len(rows)
     page_rows = _paginate_rows(rows, page, page_size, short)
@@ -255,13 +282,17 @@ def get_cf_scenes(
     return items, total
 
 
-def _fallback_scenes(db: Session, page: int, page_size: int, short: bool) -> tuple[list, int]:
+def _fallback_scenes(
+    db: Session, page: int, page_size: int, short: bool, tag: Optional[str] = None
+) -> tuple[list, int]:
     base = (
         db.query(Scene, User.profile_pic.label("creator_profile_pic"))
         .outerjoin(User, Scene.creator_id == User.id)
         .filter(Scene.is_public == True)
         .order_by(_popular_order(Scene))
     )
+    if tag:
+        base = base.filter(Scene.tags.any(tag))
     total = base.count()
     limit = 10 if short else page_size
     offset = 0 if short else (page - 1) * page_size
@@ -280,13 +311,14 @@ def get_cf_personas(
     page: int,
     page_size: int,
     short: bool,
+    tag: Optional[str] = None,
 ) -> tuple[list, int]:
     """
     Returns (items: list[Persona ORM], total: int).
     Accepts user_id=None (unauthenticated) and falls back to popular.
     """
     if not user_id:
-        return _fallback_personas(db, page, page_size, short)
+        return _fallback_personas(db, page, page_size, short, tag)
 
     rows = db.execute(
         _PERSONA_CF_SQL,
@@ -296,9 +328,10 @@ def get_cf_personas(
             "max_candidates": MAX_CF_CANDIDATES,
         },
     ).fetchall()
+    rows = _filter_tagged_candidates(db, Persona, rows, tag)
 
     if not rows:
-        return _fallback_personas(db, page, page_size, short)
+        return _fallback_personas(db, page, page_size, short, tag)
 
     total = len(rows)
     page_rows = _paginate_rows(rows, page, page_size, short)
@@ -321,13 +354,17 @@ def get_cf_personas(
     return items, total
 
 
-def _fallback_personas(db: Session, page: int, page_size: int, short: bool) -> tuple[list, int]:
+def _fallback_personas(
+    db: Session, page: int, page_size: int, short: bool, tag: Optional[str] = None
+) -> tuple[list, int]:
     base = (
         db.query(Persona, User.profile_pic.label("creator_profile_pic"))
         .outerjoin(User, Persona.creator_id == User.id)
         .filter(Persona.is_public == True)
         .order_by(_popular_order(Persona))
     )
+    if tag:
+        base = base.filter(Persona.tags.any(tag))
     total = base.count()
     limit = 10 if short else page_size
     offset = 0 if short else (page - 1) * page_size

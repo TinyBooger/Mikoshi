@@ -21,19 +21,19 @@ function SearchPage() {
   const { sidebarVisible, setSidebarVisible } = useOutletContext() || {};
   // Tabs
   const MAIN_TABS = [
-    { key: 'characters', label: t('browse.characters') },
-    { key: 'scenes', label: t('browse.scenes') },
-    { key: 'personas', label: t('browse.personas') },
-    { key: 'users', label: t('browse.users') },
+    { key: 'characters', label: '角色' },
+    { key: 'scenes', label: '场景' },
+    { key: 'personas', label: '自设' },
+    { key: 'users', label: '创作者' },
   ];
   const SUBTABS = [
-    { key: 'recommended', label: t('browse.for_you') },
-    { key: 'popular', label: t('browse.popular') },
-    { key: 'recent', label: t('browse.recent') },
+    { key: 'recommended', label: '为您推荐' },
+    { key: 'popular', label: '热门' },
+    { key: 'recent', label: '最近' },
   ];
   const USER_SORT_OPTIONS = [
-    { key: 'total_rank', label: t('browse.creator_total_rank') },
-    { key: 'recent_updated', label: t('browse.creator_recent_updated') },
+    { key: 'total_rank', label: '总排行' },
+    { key: 'recent_updated', label: '最近更新' },
   ];
 
   // State
@@ -405,20 +405,20 @@ function SearchPage() {
   // Title logic
   const getSectionTitle = () => {
     if (activeMainTab === 'characters') {
-      if (activeSubTab === 'popular') return t('browse.popular_characters');
-      if (activeSubTab === 'recent') return t('browse.recently_uploaded');
-      if (activeSubTab === 'recommended') return t('browse.recommended_for_you');
+      if (activeSubTab === 'popular') return '热门角色';
+      if (activeSubTab === 'recent') return '最近上传';
+      if (activeSubTab === 'recommended') return '为您推荐';
     } else if (activeMainTab === 'scenes') {
-      if (activeSubTab === 'popular') return t('browse.popular_scenes');
-      if (activeSubTab === 'recent') return t('browse.recent_scenes');
-      if (activeSubTab === 'recommended') return t('browse.recommended_scenes');
+      if (activeSubTab === 'popular') return '热门场景';
+      if (activeSubTab === 'recent') return '最近场景';
+      if (activeSubTab === 'recommended') return '推荐场景';
     } else if (activeMainTab === 'personas') {
-      if (activeSubTab === 'popular') return t('browse.popular_personas');
-      if (activeSubTab === 'recent') return t('browse.recent_personas');
-      if (activeSubTab === 'recommended') return t('browse.recommended_personas');
+      if (activeSubTab === 'popular') return '热门自设';
+      if (activeSubTab === 'recent') return '最近自设';
+      if (activeSubTab === 'recommended') return '推荐自设';
     } else if (activeMainTab === 'users') {
-      if (activeSubTab === 'recent_updated') return t('browse.creator_recent_updated');
-      return t('browse.creator_total_rank');
+      if (activeSubTab === 'recent_updated') return '最近更新';
+      return '总排行';
     }
     return '';
   };
@@ -901,13 +901,13 @@ function SearchPage() {
           isLoading ? (
             <div className="text-center my-5">
               <div className="spinner-border text-primary" role="status">
-                <span className="visually-hidden">{t('browse.loading')}</span>
+                <span className="visually-hidden">加载中...</span>
               </div>
             </div>
           ) : entities.length === 0 ? (
             <div className="text-center my-5">
               <div className="alert alert-info">
-                {t('browse.no_results')}
+                未找到结果。
               </div>
             </div>
           ) : (
@@ -927,7 +927,7 @@ function SearchPage() {
             {isLoading ? (
               <div className="text-center my-5">
                 <div className="spinner-border text-primary" role="status">
-                  <span className="visually-hidden">{t('browse.loading')}</span>
+                  <span className="visually-hidden">加载中...</span>
                 </div>
               </div>
             ) : entities.length === 0 ? (
@@ -943,15 +943,15 @@ function SearchPage() {
                   }}>
                     <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>💡</div>
                     <h5 className="fw-bold mb-3" style={{ color: '#736B92' }}>
-                      {t('browse.no_recommendations_title')}
+                      暂无推荐
                     </h5>
                     <p className="text-muted mb-0" style={{ fontSize: '0.95rem', lineHeight: '1.6' }}>
-                      {t('browse.no_recommendations')}
+                      暂无推荐，请多点赞角色以解锁个性化推荐。
                     </p>
                   </div>
                 ) : (
                   <div className="alert alert-info">
-                    {t('browse.no_results')}
+                    未找到结果。
                   </div>
                 )}
               </div>
@@ -971,7 +971,7 @@ function SearchPage() {
       {isLoadingMore && (
         <div className="text-center my-4">
           <div className="spinner-border text-primary" role="status">
-            <span className="visually-hidden">{t('browse.loading')}</span>
+            <span className="visually-hidden">加载中...</span>
           </div>
         </div>
       )}

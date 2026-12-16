@@ -193,10 +193,11 @@ def get_popular_scenes(
     short: bool = Query(True),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
     current_user: User = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
-    cache_key = f"public:scenes:popular:{int(short)}:{page}:{page_size}"
+    cache_key = f"public:scenes:popular:{int(short)}:{page}:{page_size}:{tag or ''}"
     if current_user is None:
         cached = get_cached_text(cache_key)
         if cached is not None:
@@ -206,13 +207,15 @@ def get_popular_scenes(
                 headers=PUBLIC_CACHE_HEADERS,
             )
 
-    total = db.query(Scene).filter(Scene.is_public == True).count()
     base_query = (
         db.query(Scene, User.profile_pic.label("creator_profile_pic"))
         .outerjoin(User, Scene.creator_id == User.id)
         .filter(Scene.is_public == True)
         .order_by(((Scene.views + Scene.likes * 3) / (func.extract('epoch', func.now() - Scene.created_time) / 86400.0 + 2)).desc())
     )
+    if tag:
+        base_query = base_query.filter(Scene.tags.any(tag))
+    total = base_query.count()
     liked_ids = set()
     if current_user:
         liked_ids = {r.scene_id for r in db.query(UserLikedScene.scene_id).filter(UserLikedScene.user_id == current_user.id).all()}
@@ -249,10 +252,11 @@ def get_recent_scenes(
     short: bool = Query(True),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
     current_user: User = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
-    cache_key = f"public:scenes:recent:{int(short)}:{page}:{page_size}"
+    cache_key = f"public:scenes:recent:{int(short)}:{page}:{page_size}:{tag or ''}"
     if current_user is None:
         cached = get_cached_text(cache_key)
         if cached is not None:
@@ -262,13 +266,15 @@ def get_recent_scenes(
                 headers=PUBLIC_CACHE_HEADERS,
             )
 
-    total = db.query(Scene).filter(Scene.is_public == True).count()
     base_query = (
         db.query(Scene, User.profile_pic.label("creator_profile_pic"))
         .outerjoin(User, Scene.creator_id == User.id)
         .filter(Scene.is_public == True)
         .order_by(Scene.created_time.desc())
     )
+    if tag:
+        base_query = base_query.filter(Scene.tags.any(tag))
+    total = base_query.count()
     liked_ids = set()
     if current_user:
         liked_ids = {r.scene_id for r in db.query(UserLikedScene.scene_id).filter(UserLikedScene.user_id == current_user.id).all()}
@@ -306,10 +312,11 @@ def get_recommended_scenes(
     short: bool = Query(True),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    items, total = get_cf_scenes(db, current_user.id, page, page_size, short)
+    items, total = get_cf_scenes(db, current_user.id, page, page_size, short, tag)
     liked_ids = {r.scene_id for r in db.query(UserLikedScene.scene_id).filter(UserLikedScene.user_id == current_user.id).all()}
     for scene in items:
         scene.liked = scene.id in liked_ids

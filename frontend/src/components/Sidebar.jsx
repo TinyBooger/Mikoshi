@@ -832,6 +832,47 @@ export default function Sidebar({ isMobile, setSidebarVisible }) {
             </li>
           </ul>
         </div>
+        {[
+          { label: '发现', path: '/', icon: 'bi-compass' },
+          { label: '关注', path: '/following', icon: 'bi-people' },
+        ].map((item) => {
+          const isActive = item.path === '/'
+            ? location.pathname === '/'
+            : location.pathname === item.path;
+          return (
+            <button
+              key={item.path}
+              type="button"
+              className="fw-bold w-100 d-flex align-items-center justify-content-center"
+              onClick={() => handleNavigate(item.path)}
+              style={{
+                fontSize: isMobile ? '0.95rem' : '0.86rem',
+                letterSpacing: '0.4px',
+                background: '#fff',
+                color: '#232323',
+                borderRadius: 19,
+                padding: isMobile ? '12px 0' : '9px 0',
+                border: isActive ? '1px solid #736B92' : '1px solid rgba(35, 35, 35, 0.12)',
+                whiteSpace: 'nowrap',
+                fontWeight: 700,
+                boxShadow: isActive
+                  ? 'inset 0 2px 5px rgba(35, 35, 35, 0.16)'
+                  : '0 2px 4px rgba(35, 35, 35, 0.1)',
+                transform: isActive ? 'translateY(1px)' : 'none',
+                transition: 'background 0.2s, box-shadow 0.2s, transform 0.2s',
+              }}
+              onMouseEnter={(event) => {
+                if (!isActive) event.currentTarget.style.background = '#f5f6fa';
+              }}
+              onMouseLeave={(event) => {
+                event.currentTarget.style.background = '#fff';
+              }}
+              aria-current={isActive ? 'page' : undefined}
+            >
+              <span><i className={`bi ${item.icon} me-2`}></i>{item.label}</span>
+            </button>
+          );
+        })}
       </div>
       {/* Recent chats */}
       <div className="recent-chats-scroll mb-3 d-flex flex-column" style={{ minHeight: 0, flex: '1 1 auto', overflowX: 'hidden', overflowY: 'auto' }}>

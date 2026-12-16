@@ -1,12 +1,10 @@
 import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import { useNavigate, useLocation, useOutletContext } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useQueryClient } from '@tanstack/react-query';
 import DiscoverMasonryCard from '../components/DiscoverMasonryCard';
 import DiscoverMasonryGrid from '../components/DiscoverMasonryGrid';
-import UserCard from '../components/UserCard';
-import { useBrowseFeed, useFollowingFeed } from '../hooks/useBrowseFeed';
-import { useFollowingIds, useLikedOverlay } from '../hooks/useInteractions';
+import { useBrowseFeed } from '../hooks/useBrowseFeed';
+import { useLikedOverlay } from '../hooks/useInteractions';
 import '../styles/Browse.css';
 import { AuthContext } from '../components/AuthProvider';
 import PageWrapper from '../components/PageWrapper';
@@ -39,42 +37,22 @@ const BrowseMasonrySkeleton = () => (
   </DiscoverMasonryGrid>
 );
 
-const BrowseListSkeleton = () => (
-  <div className="browse-list-skeleton" aria-hidden="true">
-    {SKELETON_KEYS.slice(0, 6).map((index) => (
-      <div key={index} className="browse-list-skeleton-row">
-        <div className="browse-skeleton-avatar" />
-        <div className="browse-list-skeleton-text">
-          <div className="browse-skeleton-line" />
-          <div className="browse-skeleton-line browse-skeleton-line--short" />
-        </div>
-      </div>
-    ))}
-  </div>
-);
-
-
 function BrowsePage() {
   const { t } = useTranslation();
-  const { userData, sessionToken, loading } = useContext(AuthContext);
+  const { userData, sessionToken } = useContext(AuthContext);
   const navigate = useNavigate();
   const location = useLocation();
   const { sidebarVisible, setSidebarVisible } = useOutletContext() || {};
   // Tabs
   const MAIN_TABS = [
-    { key: 'characters', label: t('browse.characters') },
-    { key: 'scenes', label: t('browse.scenes') },
-    { key: 'personas', label: t('browse.personas') },
-    { key: 'users', label: t('browse.users') },
+    { key: 'characters', label: '角色' },
+    { key: 'scenes', label: '场景' },
+    { key: 'personas', label: '自设' },
   ];
   const SUBTABS = [
-    { key: 'recommended', label: t('browse.for_you') },
-    { key: 'popular', label: t('browse.popular') },
-    { key: 'recent', label: t('browse.recent') },
-  ];
-  const USER_SORT_OPTIONS = [
-    { key: 'total_rank', label: t('browse.creator_total_rank') },
-    { key: 'recent_updated', label: t('browse.creator_recent_updated') },
+    { key: 'recommended', label: '为您推荐' },
+    { key: 'popular', label: '热门' },
+    { key: 'recent', label: '最近' },
   ];
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
 
@@ -87,15 +65,12 @@ function BrowsePage() {
 
   const activeSubTab = useMemo(() => {
     const sub = searchParams.get('sort');
-    if (activeMainTab === 'users') {
-      if (USER_SORT_OPTIONS.some((option) => option.key === sub)) return sub;
-      if (sub === 'recent' || sub === 'recent_hot') return 'recent_updated';
-      return 'total_rank';
-    }
     return SUBTABS.some((tab) => tab.key === sub) ? sub : 'popular';
-  }, [searchParams, activeMainTab]);
+  }, [searchParams]);
 
-  const [activeTopTab, setActiveTopTab] = useState('recommended');
+  const activeTag = searchParams.get('tag') || '';
+  const [popularTags, setPopularTags] = useState([]);
+  const [popularTagsError, setPopularTagsError] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showSortDropdown, setShowSortDropdown] = useState(false);
@@ -122,34 +97,20 @@ function BrowsePage() {
 
   // Data layer. Public lists are keyed without the session token, so the same
   // cached response serves every viewer; personal flags are a separate overlay.
-  const feed = useBrowseFeed({ tab: activeMainTab, sub: activeSubTab, token: sessionToken });
-  const followingFeed = useFollowingFeed({
-    token: sessionToken,
-    enabled: activeTopTab === 'following',
-  });
-  const followingIds = useFollowingIds({
-    token: sessionToken,
-    enabled: activeMainTab === 'users' && activeTopTab === 'recommended',
-  });
+  const feed = useBrowseFeed({ tab: activeMainTab, sub: activeSubTab, token: sessionToken, tag: activeTag });
 
   const entities = feed.items;
   const isLoading = feed.isLoading;
   const isLoadingMore = feed.isLoadingMore;
   const hasMore = feed.hasMore;
 
-  const feedEntities = followingFeed.items;
-  const isFeedLoading = followingFeed.isLoading;
-  const isFeedLoadingMore = followingFeed.isLoadingMore;
-  const feedHasMore = followingFeed.hasMore;
-
   const entityType = activeMainTab.slice(0, -1);
   const entityIds = useMemo(() => entities.map((entity) => entity.id), [entities]);
   const { likedIds, ready: likedOverlayReady } = useLikedOverlay(entityType, entityIds, {
     token: sessionToken,
-    enabled: activeMainTab !== 'users',
+    enabled: true,
   });
 
-  const queryClient = useQueryClient();
   const addToSearchHistory = (term) => {
     // History is written straight to storage so the initial render never has to
     // touch localStorage.
@@ -175,12 +136,36 @@ function BrowsePage() {
   };
 
   const loadMoreRef = useRef(null);
-  const feedLoadMoreRef = useRef(null);
   const sortDropdownRef = useRef(null);
   const activePillRef = useRef(null);
   const gooTrailRef = useRef(null);
   const previousMainTabIndexRef = useRef(0);
   const [pillTranslatePercent, setPillTranslatePercent] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${window.API_BASE_URL}/api/tags/all`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`Tag request failed with ${response.status}`);
+        return response.json();
+      })
+      .then((tags) => {
+        if (!cancelled && Array.isArray(tags)) {
+          const popular = [...tags]
+            .filter((tag) => String(tag.name || '').trim())
+            .sort((a, b) => (Number(b.likes) || 0) - (Number(a.likes) || 0))
+            .slice(0, 8);
+          setPopularTags(popular.map((tag) => String(tag.name).trim()));
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error('Failed to load popular browse tags:', error);
+          setPopularTagsError(true);
+        }
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     if (!searchFocused || searchHistory.length > 0) return;
@@ -204,8 +189,6 @@ function BrowsePage() {
     // feed has actually finished loading instead of racing a fixed delay.
     const feedReady =
       !isLoading &&
-      activeTopTab === 'recommended' &&
-      activeMainTab !== 'users' &&
       entities.length > 0;
     if (isNewUser && !onboardingCompleted && feedReady) {
       timer = setTimeout(() => setShowOnboarding(true), 300);
@@ -213,7 +196,7 @@ function BrowsePage() {
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [userData, isLoading, entities.length, activeMainTab, activeTopTab]);
+  }, [userData, isLoading, entities.length, activeMainTab]);
 
   useEffect(() => {
     if (sessionToken) {
@@ -259,19 +242,16 @@ function BrowsePage() {
     setShowSearchSuggestions(false);
   };
 
-  const currentSortOptions = activeMainTab === 'users' ? USER_SORT_OPTIONS : SUBTABS;
+  const currentSortOptions = SUBTABS;
   const activeSortOption = currentSortOptions.find(option => option.key === activeSubTab);
   const sortIconMap = {
     popular: '🔥',
     recommended: '✨',
     recent: '🕒',
-    total_rank: '🏆',
-    recent_updated: '🆕',
   };
   const activeSortIcon = sortIconMap[activeSubTab] || '🔎';
-  const activeSortLabel = activeMainTab !== 'users'
-    ? ({ popular: '热门', recommended: '为您推荐', recent: '最近' }[activeSubTab] || activeSortOption?.label || t('common.sort'))
-    : (activeSortOption?.label || t('common.sort'));
+  const activeSortLabel =
+    ({ popular: '热门', recommended: '为您推荐', recent: '最近' }[activeSubTab] || activeSortOption?.label || t('common.sort'));
   const activeMainTabIndex = Math.max(0, MAIN_TABS.findIndex(tab => tab.key === activeMainTab));
   const isPopularSortActive = activeSubTab === 'popular';
 
@@ -344,36 +324,22 @@ function BrowsePage() {
     };
   }, [activeMainTabIndex]);
 
-  // Infinite scroll for following feed
-  useEffect(() => {
-    if (activeTopTab !== 'following') return;
-    if (isFeedLoading || isFeedLoadingMore || !feedHasMore) return;
-    if (!feedLoadMoreRef.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => { if (entries[0].isIntersecting) followingFeed.loadMore(); },
-      { rootMargin: '200px 0px' }
-    );
-    observer.observe(feedLoadMoreRef.current);
-    return () => observer.disconnect();
-  }, [activeTopTab, isFeedLoading, isFeedLoadingMore, feedHasMore]);
-
   // Navigation. Tabs live in the query string so `/` stays a single stable URL.
   const handleMainTab = (tab) => {
-    const nextSubTab = tab === 'users'
-      ? (USER_SORT_OPTIONS.some(option => option.key === activeSubTab) ? activeSubTab : 'total_rank')
-      : (SUBTABS.some(option => option.key === activeSubTab) ? activeSubTab : 'popular');
-    navigate(`/?tab=${tab}&sort=${nextSubTab}`, { replace: false });
-  };
-
-  const handleFollowToggle = (userId, nowFollowing) => {
-    queryClient.setQueryData(['interactions', 'following'], (current) => {
-      const list = Array.isArray(current) ? current : [];
-      if (nowFollowing) return list.includes(userId) ? list : [...list, userId];
-      return list.filter((value) => value !== userId);
-    });
+    const nextSubTab = SUBTABS.some(option => option.key === activeSubTab) ? activeSubTab : 'popular';
+    const params = new URLSearchParams({ tab, sort: nextSubTab });
+    if (activeTag) params.set('tag', activeTag);
+    navigate(`/?${params.toString()}`, { replace: false });
   };
   const handleSubTab = (sub) => {
-    navigate(`/?tab=${activeMainTab}&sort=${sub}`);
+    const params = new URLSearchParams({ tab: activeMainTab, sort: sub });
+    if (activeTag) params.set('tag', activeTag);
+    navigate(`/?${params.toString()}`);
+  };
+  const handleTag = (tag) => {
+    const params = new URLSearchParams({ tab: activeMainTab, sort: activeSubTab });
+    if (tag) params.set('tag', tag);
+    navigate(`/?${params.toString()}`);
   };
 
   useEffect(() => {
@@ -416,27 +382,6 @@ function BrowsePage() {
       return () => document.removeEventListener('mousedown', handleClickOutside);
     }
   }, [showSortDropdown]);
-
-  // Title logic
-  const getSectionTitle = () => {
-    if (activeMainTab === 'characters') {
-      if (activeSubTab === 'popular') return t('browse.popular_characters');
-      if (activeSubTab === 'recent') return t('browse.recently_uploaded');
-      if (activeSubTab === 'recommended') return t('browse.recommended_for_you');
-    } else if (activeMainTab === 'scenes') {
-      if (activeSubTab === 'popular') return t('browse.popular_scenes');
-      if (activeSubTab === 'recent') return t('browse.recent_scenes');
-      if (activeSubTab === 'recommended') return t('browse.recommended_scenes');
-    } else if (activeMainTab === 'personas') {
-      if (activeSubTab === 'popular') return t('browse.popular_personas');
-      if (activeSubTab === 'recent') return t('browse.recent_personas');
-      if (activeSubTab === 'recommended') return t('browse.recommended_personas');
-    } else if (activeMainTab === 'users') {
-      if (activeSubTab === 'recent_updated') return t('browse.creator_recent_updated');
-      return t('browse.creator_total_rank');
-    }
-    return '';
-  };
 
   return (
     <PageWrapper>
@@ -685,58 +630,7 @@ function BrowsePage() {
           </div>
         </section>
 
-        {/* Top-level header tabs: 推荐 / 关注 */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-end',
-            gap: isMobile ? '1.2rem' : '1.8rem',
-            marginBottom: '1rem',
-            borderBottom: '2px solid #ece8f4',
-            width: '100%',
-          }}
-        >
-          {[{ key: 'recommended', label: '推荐' }, { key: 'following', label: '关注' }].map(tab => {
-            const isActive = activeTopTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTopTab(tab.key)}
-                style={{
-                  border: 'none',
-                  background: 'none',
-                  padding: isMobile ? '0 0 0.6rem' : '0 0 0.7rem',
-                  fontSize: isMobile ? '1.2rem' : '1.4rem',
-                  fontWeight: isActive ? 800 : 400,
-                  color: isActive ? '#3d3557' : '#b8b2cc',
-                  cursor: 'pointer',
-                  letterSpacing: isActive ? '-0.02em' : '0',
-                  position: 'relative',
-                  transition: 'color 0.18s',
-                  whiteSpace: 'nowrap',
-                  lineHeight: 1.2,
-                }}
-              >
-                {tab.label}
-                <span
-                  style={{
-                    position: 'absolute',
-                    bottom: -2,
-                    left: 0,
-                    right: 0,
-                    height: 3,
-                    borderRadius: '3px 3px 0 0',
-                    background: isActive ? '#736B92' : 'transparent',
-                    transition: 'background 0.18s',
-                  }}
-                />
-              </button>
-            );
-          })}
-        </div>
-
         {/* Main Tabs */}
-        {activeTopTab === 'recommended' && (
         <div
           className="browse-main-tabs d-flex flex-row mb-3 w-100 align-items-center"
           style={{
@@ -957,39 +851,62 @@ function BrowsePage() {
             </div>
           )}
         </div>
-        )}
+        <div
+          className="d-flex align-items-center gap-2 mb-3"
+          style={{ alignSelf: 'stretch', width: '100%', justifyContent: 'flex-start', textAlign: 'left', flexWrap: 'wrap', minHeight: 32 }}
+          role="group"
+          aria-label="热门标签"
+        >
+          <span style={{ color: '#736B92', fontSize: '0.82rem', fontWeight: 600, marginRight: 2 }}>
+            热门标签
+          </span>
+          <button
+            type="button"
+            onClick={() => handleTag('')}
+            aria-pressed={!activeTag}
+            style={{
+              background: !activeTag ? 'rgba(115, 107, 146, 0.12)' : '#fff',
+              color: !activeTag ? '#5C5178' : '#686477',
+              border: '1px solid rgba(115, 107, 146, 0.2)',
+              borderRadius: 999,
+              padding: '0.3rem 0.7rem',
+              fontSize: '0.82rem',
+              fontWeight: !activeTag ? 600 : 400,
+              cursor: 'pointer',
+            }}
+          >
+            全部
+          </button>
+          {popularTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => handleTag(tag)}
+              aria-pressed={activeTag === tag}
+              style={{
+                background: activeTag === tag ? 'rgba(115, 107, 146, 0.12)' : '#fff',
+                color: activeTag === tag ? '#5C5178' : '#686477',
+                border: '1px solid rgba(115, 107, 146, 0.2)',
+                borderRadius: 999,
+                padding: '0.3rem 0.7rem',
+                fontSize: '0.82rem',
+                fontWeight: activeTag === tag ? 600 : 400,
+                cursor: 'pointer',
+              }}
+            >
+              {tag}
+            </button>
+          ))}
+          {popularTagsError && (
+            <span className="text-danger" role="alert" style={{ fontSize: '0.82rem' }}>
+              热门标签加载失败
+            </span>
+          )}
+        </div>
       {/* Recommended content */}
-      {activeTopTab === 'recommended' && (<>
       {/* PC-adapted content wrapper */}
       <div style={{ width: '100%', margin: '0 auto' }}>
-        {activeMainTab === 'users' ? (
-          isLoading ? (
-            <BrowseListSkeleton />
-          ) : entities.length === 0 ? (
-            <div className="text-center my-5">
-              <div className="alert alert-info">
-                {t('browse.no_results')}
-              </div>
-            </div>
-          ) : (
-            <div style={{ width: '100%' }}>
-              <h6 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '1rem', color: '#232323' }}>
-                {getSectionTitle()}
-              </h6>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
-                {entities.map((user) => (
-                  <UserCard
-                    key={user.id}
-                    user={user}
-                    isFollowing={followingIds.has(user.id)}
-                    onFollowChange={(nowFollowing) => handleFollowToggle(user.id, nowFollowing)}
-                  />
-                ))}
-              </div>
-            </div>
-          )
-        ) : (
-          <section className="popular-characters-section">
+        <section className="popular-characters-section">
             {isLoading ? (
               <BrowseMasonrySkeleton />
             ) : entities.length === 0 ? (
@@ -1005,15 +922,15 @@ function BrowsePage() {
                   }}>
                     <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>💡</div>
                     <h5 className="fw-bold mb-3" style={{ color: '#736B92' }}>
-                      {t('browse.no_recommendations_title')}
+                      暂无推荐
                     </h5>
                     <p className="text-muted mb-0" style={{ fontSize: '0.95rem', lineHeight: '1.6' }}>
-                      {t('browse.no_recommendations')}
+                      暂无推荐，请多点赞角色以解锁个性化推荐。
                     </p>
                   </div>
                 ) : (
                   <div className="alert alert-info">
-                    {t('browse.no_results')}
+                    未找到结果。
                   </div>
                 )}
               </div>
@@ -1033,63 +950,18 @@ function BrowsePage() {
                 ))}
               </DiscoverMasonryGrid>
             )}
-          </section>
-        )}
+        </section>
       </div>
 
       {isLoadingMore && (
         <div className="text-center my-4">
           <div className="spinner-border text-primary" role="status">
-            <span className="visually-hidden">{t('browse.loading')}</span>
+            <span className="visually-hidden">加载中...</span>
           </div>
         </div>
       )}
 
       {hasMore && !isLoading && <div ref={loadMoreRef} style={{ height: 1, width: '100%' }} />}
-      </>)}
-
-      {/* Following feed */}
-      {activeTopTab === 'following' && (
-        <div style={{ width: '100%' }}>
-          {isFeedLoading ? (
-            <BrowseMasonrySkeleton />
-          ) : feedEntities.length === 0 ? (
-            <div className="text-center my-5">
-              <div style={{
-                background: 'linear-gradient(135deg, rgba(115,107,146,0.05) 0%, rgba(155,143,184,0.08) 100%)',
-                borderRadius: 16,
-                border: '1px solid rgba(115,107,146,0.15)',
-                padding: '2rem',
-                maxWidth: 480,
-                margin: '0 auto',
-              }}>
-                <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>👥</div>
-                <h5 style={{ fontWeight: 700, color: '#736B92', marginBottom: '0.5rem' }}>还没有关注的创作者</h5>
-                <p style={{ color: '#888', fontSize: '0.92rem', lineHeight: 1.6, margin: 0 }}>
-                  去发现页关注创作者，他们的最新作品会在这里显示
-                </p>
-              </div>
-            </div>
-          ) : (
-            <DiscoverMasonryGrid>
-              {feedEntities.map(entity => (
-                <div key={`${entity.type}-${entity.id}`} className="browse-entity-card">
-                  <DiscoverMasonryCard type={entity.type} entity={entity} />
-                </div>
-              ))}
-            </DiscoverMasonryGrid>
-          )}
-          {isFeedLoadingMore && (
-            <div className="text-center my-4">
-              <div className="spinner-border text-primary" role="status">
-                <span className="visually-hidden">{t('browse.loading')}</span>
-              </div>
-            </div>
-          )}
-          {feedHasMore && !isFeedLoading && <div ref={feedLoadMoreRef} style={{ height: 1, width: '100%' }} />}
-        </div>
-      )}
-
       {/* ICP filing — required on the homepage. `/` renders this page for
           anonymous visitors, so it must appear here and not only on /login. */}
       <IcpFiling variant="inline" />

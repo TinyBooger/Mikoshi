@@ -29,7 +29,7 @@ from utils.invitation_utils import (
     INVITATION_BONUS_CREDITS,
     INVITATION_MAX_PER_DAY,
 )
-from sqlalchemy import func
+from sqlalchemy import func, union_all
 from datetime import datetime, UTC, timedelta
 from typing import Optional
 import re
@@ -1047,6 +1047,7 @@ def delete_account(request: Request, payload: dict = Body(...), current_user: Us
 def get_following_feed(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    creator_id: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1065,6 +1066,8 @@ def get_following_feed(
     ]
 
     if not followed_ids:
+        return {"items": [], "total": 0, "page": page, "page_size": page_size}
+    if creator_id and creator_id not in followed_ids:
         return {"items": [], "total": 0, "page": page, "page_size": page_size}
 
     # Fetch all public items from each type for the followed creators
@@ -1100,6 +1103,8 @@ def get_following_feed(
 
     # Sort by created_time descending (None treated as oldest)
     all_items.sort(key=lambda x: x[1] or datetime.min, reverse=True)
+    if creator_id:
+        all_items = [item for item in all_items if item[2].creator_id == creator_id]
 
     total = len(all_items)
     offset = (page - 1) * page_size
@@ -1124,3 +1129,67 @@ def get_following_feed(
         result.append(d)
 
     return {"items": result, "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/api/following/creators")
+def get_following_creators(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return followed creators ordered by their most recent public upload."""
+    followed_creator_ids = (
+        db.query(UserFollow.creator_id)
+        .filter(UserFollow.follower_id == current_user.id)
+        .subquery()
+    )
+    recent_uploads = union_all(
+        db.query(
+            Character.creator_id.label("creator_id"),
+            Character.created_time.label("created_time"),
+        ).filter(
+            Character.is_public == True,
+            Character.creator_id.in_(followed_creator_ids),
+        ).statement,
+        db.query(
+            Scene.creator_id.label("creator_id"),
+            Scene.created_time.label("created_time"),
+        ).filter(
+            Scene.is_public == True,
+            Scene.creator_id.in_(followed_creator_ids),
+        ).statement,
+        db.query(
+            Persona.creator_id.label("creator_id"),
+            Persona.created_time.label("created_time"),
+        ).filter(
+            Persona.is_public == True,
+            Persona.creator_id.in_(followed_creator_ids),
+        ).statement,
+    ).subquery()
+    latest_uploads = (
+        db.query(
+            recent_uploads.c.creator_id,
+            func.max(recent_uploads.c.created_time).label("last_uploaded"),
+        )
+        .group_by(recent_uploads.c.creator_id)
+        .subquery()
+    )
+    rows = (
+        db.query(User, latest_uploads.c.last_uploaded)
+        .join(UserFollow, UserFollow.creator_id == User.id)
+        .outerjoin(latest_uploads, latest_uploads.c.creator_id == User.id)
+        .filter(UserFollow.follower_id == current_user.id)
+        .order_by(
+            latest_uploads.c.last_uploaded.desc().nulls_last(),
+            User.id.asc(),
+        )
+        .all()
+    )
+    return [
+        {
+            "id": creator.id,
+            "name": creator.name,
+            "profile_pic": creator.profile_pic,
+            "last_uploaded": last_uploaded,
+        }
+        for creator, last_uploaded in rows
+    ]

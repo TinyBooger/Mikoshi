@@ -14,6 +14,7 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage.jsx'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'));
 const OrderDetailPage = lazy(() => import('./pages/OrderDetailPage.jsx'));
 const SearchPage = lazy(() => import('./pages/SearchPage.jsx'));
+const FollowingPage = lazy(() => import('./pages/FollowingPage.jsx'));
 const DashboardPage = lazy(() => import('./admin/pages/DashboardPage.jsx'));
 const UsersPage = lazy(() => import('./admin/pages/UsersPage.jsx'));
 const ContentManagementPage = lazy(() => import('./admin/pages/ContentManagementPage.jsx'));
@@ -90,6 +91,7 @@ export const routes = [
     element: <AppRootLayout />,
     children: [
       { index: true, element: <BrowsePage /> },
+      { path: 'following', element: <LazyPage Component={FollowingPage} /> },
       { path: 'test', element: <ProtectedPage><LazyPage Component={TestPage} /></ProtectedPage> },
       { path: 'character/create', element: <ProtectedPage><LazyPage Component={CharacterFormPage} /></ProtectedPage> },
       { path: 'character/edit/:id', element: <ProtectedPage><LazyPage Component={CharacterFormPage} /></ProtectedPage> },

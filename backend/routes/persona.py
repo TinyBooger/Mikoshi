@@ -35,10 +35,11 @@ def get_popular_personas(
     short: bool = Query(True),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
     current_user: User = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
-    cache_key = f"public:personas:popular:{int(short)}:{page}:{page_size}"
+    cache_key = f"public:personas:popular:{int(short)}:{page}:{page_size}:{tag or ''}"
     if current_user is None:
         cached = get_cached_text(cache_key)
         if cached is not None:
@@ -48,13 +49,15 @@ def get_popular_personas(
                 headers=PUBLIC_CACHE_HEADERS,
             )
 
-    total = db.query(Persona).filter(Persona.is_public == True).count()
     base_query = (
         db.query(Persona, User.profile_pic.label("creator_profile_pic"))
         .outerjoin(User, Persona.creator_id == User.id)
         .filter(Persona.is_public == True)
         .order_by(((Persona.views + Persona.likes * 3) / (func.extract('epoch', func.now() - Persona.created_time) / 86400.0 + 2)).desc())
     )
+    if tag:
+        base_query = base_query.filter(Persona.tags.any(tag))
+    total = base_query.count()
     liked_ids = set()
     if current_user:
         liked_ids = {
@@ -94,10 +97,11 @@ def get_recent_personas(
     short: bool = Query(True),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
     current_user: User = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
-    cache_key = f"public:personas:recent:{int(short)}:{page}:{page_size}"
+    cache_key = f"public:personas:recent:{int(short)}:{page}:{page_size}:{tag or ''}"
     if current_user is None:
         cached = get_cached_text(cache_key)
         if cached is not None:
@@ -107,13 +111,15 @@ def get_recent_personas(
                 headers=PUBLIC_CACHE_HEADERS,
             )
 
-    total = db.query(Persona).filter(Persona.is_public == True).count()
     base_query = (
         db.query(Persona, User.profile_pic.label("creator_profile_pic"))
         .outerjoin(User, Persona.creator_id == User.id)
         .filter(Persona.is_public == True)
         .order_by(Persona.created_time.desc())
     )
+    if tag:
+        base_query = base_query.filter(Persona.tags.any(tag))
+    total = base_query.count()
     liked_ids = set()
     if current_user:
         liked_ids = {
@@ -153,11 +159,12 @@ def get_recommended_personas(
     short: bool = Query(True),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    tag: Optional[str] = Query(None),
     current_user: User = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
     user_id = current_user.id if current_user else None
-    items, total = get_cf_personas(db, user_id, page, page_size, short)
+    items, total = get_cf_personas(db, user_id, page, page_size, short, tag)
     liked_ids = set()
     if current_user:
         liked_ids = {
