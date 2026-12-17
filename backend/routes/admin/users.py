@@ -4,6 +4,7 @@ direct user moderation.
 
 import re
 from datetime import datetime, timedelta, UTC
+from statistics import median
 from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -142,7 +143,7 @@ def get_user_data_stats(
     wau = len(weekly_activity_user_ids)
     mau = len(monthly_activity_user_ids)
 
-    avg_chat_length = 0
+    median_chat_length = 0
     active_branch_counts = (
         db.query(ChatHistory.chat_id, func.count(ChatHistoryMessage.id).label("message_count"))
         .outerjoin(
@@ -156,8 +157,8 @@ def get_user_data_stats(
         .all()
     )
     if active_branch_counts:
-        total_message_count = sum(int(message_count or 0) for _, message_count in active_branch_counts)
-        avg_chat_length = total_message_count / len(active_branch_counts)
+        chat_lengths = [int(message_count or 0) for _, message_count in active_branch_counts]
+        median_chat_length = median(chat_lengths)
 
     total_chat_sessions = db.query(func.count(ChatHistory.id)).scalar() or 0
 
@@ -237,7 +238,7 @@ def get_user_data_stats(
             "mau": mau,
             "d1_retention": round(d1_retention, 2),
             "d7_retention": round(d7_retention, 2),
-            "avg_chat_length": round(float(avg_chat_length), 2),
+            "median_chat_length": round(float(median_chat_length), 2),
             "total_chat_sessions": total_chat_sessions,
             "active_pro_user_rate": round((active_pro_users / total_users * 100), 2) if total_users else 0,
             "active_pro_user_count": active_pro_users,

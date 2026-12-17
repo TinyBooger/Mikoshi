@@ -205,8 +205,8 @@ export default function UserStatsPage() {
       icon: 'bi-calendar-week',
     },
     {
-      title: 'Avg Chat Length',
-      value: Number(metrics.avg_chat_length || 0).toFixed(2),
+      title: 'Median Chat Length',
+      value: Number(metrics.median_chat_length || 0).toFixed(2),
       subtitle: 'Messages per chat session',
       border: 'primary',
       icon: 'bi-chat-dots',
