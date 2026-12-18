@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import { useNavigate, useLocation, useOutletContext } from 'react-router';
-import { useTranslation } from 'react-i18next';
 import DiscoverMasonryCard from '../components/DiscoverMasonryCard';
 import DiscoverMasonryGrid from '../components/DiscoverMasonryGrid';
 import { useBrowseFeed } from '../hooks/useBrowseFeed';
@@ -38,7 +37,6 @@ const BrowseMasonrySkeleton = () => (
 );
 
 function BrowsePage() {
-  const { t } = useTranslation();
   const { userData, sessionToken } = useContext(AuthContext);
   const navigate = useNavigate();
   const location = useLocation();
@@ -251,7 +249,7 @@ function BrowsePage() {
   };
   const activeSortIcon = sortIconMap[activeSubTab] || '🔎';
   const activeSortLabel =
-    ({ popular: '热门', recommended: '为您推荐', recent: '最近' }[activeSubTab] || activeSortOption?.label || t('common.sort'));
+    ({ popular: '热门', recommended: '为您推荐', recent: '最近' }[activeSubTab] || activeSortOption?.label || '排序');
   const activeMainTabIndex = Math.max(0, MAIN_TABS.findIndex(tab => tab.key === activeMainTab));
   const isPopularSortActive = activeSubTab === 'popular';
 
@@ -968,7 +966,7 @@ function BrowsePage() {
 
       <button
         onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-        aria-label={t('common.back_to_top')}
+        aria-label="返回顶部"
         className="browse-back-to-top"
         style={{
           position: 'fixed',

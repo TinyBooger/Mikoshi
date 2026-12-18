@@ -1,12 +1,10 @@
 
 import React, { useState, useEffect, useContext } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from 'react-i18next';
 import EntityCard from './EntityCard';
 import { AuthContext } from './AuthProvider';
 
 export default function CharacterModal({ show, onClose, onSelect }) {
-  const { t } = useTranslation();
   const { sessionToken } = useContext(AuthContext);
   const [activeTab, setActiveTab] = useState('popular');
   const [popularCharacters, setPopularCharacters] = useState([]);
@@ -190,7 +188,7 @@ export default function CharacterModal({ show, onClose, onSelect }) {
         <div className="modal-content" style={{ maxHeight: '90vh', display: 'flex', flexDirection: 'column', width: '100%', borderRadius: 14, border: '1px solid #ece9f4', boxShadow: '0 8px 20px rgba(15, 23, 42, 0.1)' }}>
           <div className="modal-header" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             <div style={{ minWidth: 0 }}>
-              <h5 className="modal-title" style={{ fontWeight: 800, marginBottom: 0 }}>{t('character_modal.title')}</h5>
+              <h5 className="modal-title" style={{ fontWeight: 800, marginBottom: 0 }}>选择角色</h5>
             </div>
             <button
               type="button"
@@ -215,7 +213,7 @@ export default function CharacterModal({ show, onClose, onSelect }) {
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = '#f3f4f6';
               }}
-              aria-label={t('character_modal.cancel')}
+              aria-label="取消"
             >
               <i className="bi bi-x"></i>
             </button>
@@ -224,14 +222,14 @@ export default function CharacterModal({ show, onClose, onSelect }) {
             <input
               type="text"
               className="form-control mb-3"
-              placeholder={t('character_modal.search_placeholder')}
+              placeholder="按名称搜索角色..."
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
               autoFocus
             />
             {searchTerm.trim() ? (
               loading ? (
-                <div className="text-center text-muted">{t('character_modal.searching')}</div>
+                <div className="text-center text-muted">搜索中...</div>
               ) : (
                 <div style={cardGridStyle}>
                   {searchResults.length > 0 ? (
@@ -241,7 +239,7 @@ export default function CharacterModal({ show, onClose, onSelect }) {
                       </div>
                     ))
                   ) : (
-                    <div className="text-muted text-center" style={{ width: '100%', gridColumn: '1 / -1' }}>{t('character_modal.no_characters_found')}</div>
+                    <div className="text-muted text-center" style={{ width: '100%', gridColumn: '1 / -1' }}>未找到角色。</div>
                   )}
                 </div>
               )
@@ -286,13 +284,13 @@ export default function CharacterModal({ show, onClose, onSelect }) {
                         </div>
                       ))
                     ) : (
-                      <div className="text-muted text-center" style={{ width: '100%', gridColumn: '1 / -1' }}>{t('character_modal.no_popular_characters')}</div>
+                      <div className="text-muted text-center" style={{ width: '100%', gridColumn: '1 / -1' }}>暂无热门角色。</div>
                     )}
                   </div>
                 )}
                 {activeTab === 'liked' && (
                   tabLoading.liked ? (
-                    <div className="text-center text-muted">{t('character_modal.searching')}</div>
+                    <div className="text-center text-muted">搜索中...</div>
                   ) : (
                     <div style={cardGridStyle}>
                       {likedCharacters.length > 0 ? (
@@ -309,7 +307,7 @@ export default function CharacterModal({ show, onClose, onSelect }) {
                 )}
                 {activeTab === 'recent' && (
                   tabLoading.recent ? (
-                    <div className="text-center text-muted">{t('character_modal.searching')}</div>
+                    <div className="text-center text-muted">搜索中...</div>
                   ) : (
                     <div style={cardGridStyle}>
                       {recentCharacters.length > 0 ? (
@@ -326,7 +324,7 @@ export default function CharacterModal({ show, onClose, onSelect }) {
                 )}
                 {activeTab === 'my' && (
                   tabLoading.my ? (
-                    <div className="text-center text-muted">{t('character_modal.searching')}</div>
+                    <div className="text-center text-muted">搜索中...</div>
                   ) : (
                     <div style={cardGridStyle}>
                       {myCharacters.length > 0 ? (
@@ -356,7 +354,7 @@ export default function CharacterModal({ show, onClose, onSelect }) {
                 e.currentTarget.style.background = '#f3f4f6';
               }}
             >
-              {t('character_modal.cancel')}
+              取消
             </button>
           </div>
         </div>

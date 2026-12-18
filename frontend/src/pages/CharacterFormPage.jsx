@@ -10,7 +10,6 @@ import ImageGenerateModal from '../components/ImageGenerateModal';
 import { createPortal } from 'react-dom';
 import { AuthContext } from '../components/AuthProvider';
 import PageWrapper from '../components/PageWrapper';
-import { useTranslation } from 'react-i18next';
 import ConfirmModal from '../components/ConfirmModal';
 import UgcPolicyModal from '../components/UgcPolicyModal';
 import { useToast } from '../components/ToastProvider';
@@ -90,7 +89,6 @@ const migrateDraftCharData = (charData) => {
 };
 
 export default function CharacterFormPage() {
-  const { t } = useTranslation();
   const normalizeModelName = (modelName) => (
     AVAILABLE_MODEL_IDS.includes(modelName)
       ? modelName
@@ -520,7 +518,7 @@ export default function CharacterFormPage() {
           }
         });
     }
-  }, [mode, id, navigate, sessionToken, t, userData?.id]);
+  }, [mode, id, navigate, sessionToken, userData?.id]);
 
   const handleChange = (field, value) => {
     setCharData(prev => ({ ...prev, [field]: value }));
@@ -766,7 +764,7 @@ export default function CharacterFormPage() {
           navigate(mode === 'edit' ? "/profile" : "/profile");
         }
       } else {
-        toast.show(getApiErrorMessage(data, '发生错误。', t), { type: 'error' });
+        toast.show(getApiErrorMessage(data, '发生错误。'), { type: 'error' });
       }
     } catch (error) {
       toast.show('发生错误。', { type: 'error' });
@@ -1823,8 +1821,8 @@ export default function CharacterFormPage() {
       />
       <ConfirmModal
         show={confirmModal.show}
-        title={t('confirm.delete_character.title')}
-        message={t('confirm.delete_character.message')}
+        title="删除角色"
+        message="您确定要删除此角色吗？"
         onConfirm={handleDeleteConfirmed}
         onCancel={() => setConfirmModal({ show: false })}
       />

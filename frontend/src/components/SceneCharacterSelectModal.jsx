@@ -1,6 +1,5 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from 'react-i18next';
 
 import EntityCard from './EntityCard';
 
@@ -15,7 +14,6 @@ export default function SceneCharacterSelectModal({
   onCancel,
   isMobile
 }) {
-  const { t } = useTranslation();
   const baseButtonStyle = {
     borderRadius: '0.5rem',
     border: '1px solid #d8dbe2',
@@ -63,7 +61,7 @@ export default function SceneCharacterSelectModal({
         <div className="modal-dialog modal-lg" style={{ maxWidth: isMobile ? '98vw' : undefined, margin: 'auto' }}>
           <div className="modal-content" style={{ maxHeight: '96vh', display: 'flex', flexDirection: 'column', width: '100%', borderRadius: 14, border: '1px solid #ece9f4', boxShadow: '0 8px 20px rgba(15, 23, 42, 0.1)' }}>
             <div className="modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h5 className="modal-title">{t('scene_select_modal.preparing')}</h5>
+              <h5 className="modal-title">正在准备场景…</h5>
               <button
                 type="button"
                 onClick={onCancel}
@@ -87,14 +85,14 @@ export default function SceneCharacterSelectModal({
                 onMouseLeave={(e) => {
                   e.currentTarget.style.background = '#f3f4f6';
                 }}
-                aria-label={t('scene_select_modal.cancel')}
+                aria-label="取消"
               >
                 <i className="bi bi-x"></i>
               </button>
             </div>
             <div className="modal-body" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 200 }}>
               <span className="spinner-border spinner-border-lg" style={{ color: '#18191a', marginRight: 12 }}></span>
-              <span style={{ fontWeight: 600, fontSize: '1.08rem', color: '#232323' }}>{t('scene_select_modal.loading')}</span>
+              <span style={{ fontWeight: 600, fontSize: '1.08rem', color: '#232323' }}>加载中…</span>
             </div>
           </div>
         </div>
@@ -194,9 +192,9 @@ export default function SceneCharacterSelectModal({
                   whiteSpace: 'nowrap',
                   maxWidth: isMobile ? 'calc(95vw - 90px)' : '420px',
                 }}
-                title={selectedScene?.name || t('scene_select_modal.title_fallback')}
+                title={selectedScene?.name || '选择要聊天的角色'}
               >
-                {selectedScene?.name || t('scene_select_modal.title_fallback')}
+                {selectedScene?.name || '选择要聊天的角色'}
               </div>
             </div>
             <button
@@ -222,7 +220,7 @@ export default function SceneCharacterSelectModal({
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = '#f3f4f6';
               }}
-              aria-label={t('scene_select_modal.cancel')}
+              aria-label="取消"
             >
               <i className="bi bi-x"></i>
             </button>
@@ -252,8 +250,8 @@ export default function SceneCharacterSelectModal({
                   type="scene"
                   entity={selectedScene || {
                     id: 'scene-placeholder',
-                    name: t('scene_select_modal.scene'),
-                    intro: t('scene_select_modal.title_fallback'),
+                    name: '场景',
+                    intro: '选择要聊天的角色',
                   }}
                   disableClick={true}
                 />
@@ -298,7 +296,7 @@ export default function SceneCharacterSelectModal({
                   <button
                     type="button"
                     style={removeBtnStyle}
-                    title={t('scene_select_modal.remove_character')}
+                    title="移除"
                     onClick={e => { e.stopPropagation(); if (setSelectedCharacter) setSelectedCharacter(null); }}
                   >
                     ×
@@ -324,10 +322,10 @@ export default function SceneCharacterSelectModal({
                   >
                     <i className="bi bi-person-plus" style={{ fontSize: isMobile ? 30 : 38, color: '#9ca3af' }}></i>
                     <div style={{ fontWeight: 700, fontSize: isMobile ? '0.9rem' : '0.95rem', color: '#4b5563' }}>
-                      {t('scene_select_modal.select_character')}
+                      选择角色
                     </div>
                     <div style={{ fontSize: '0.78rem', color: '#9ca3af' }}>
-                      {t('scene_select_modal.prompt')}
+                      请选择一个角色，在此场景中开始聊天。
                     </div>
                   </div>
                 )}
@@ -346,7 +344,7 @@ export default function SceneCharacterSelectModal({
                 e.currentTarget.style.background = '#f3f4f6';
               }}
             >
-              {t('scene_select_modal.cancel')}
+              取消
             </button>
             <button
               type="button"
@@ -363,7 +361,7 @@ export default function SceneCharacterSelectModal({
               }}
               disabled={!selectedCharacter}
             >
-              {t('scene_select_modal.start_chat')}
+              开始对话
             </button>
           </div>
         </div>

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from 'react-i18next';
 import '../styles/ImagePreview.css';
 
 /**
@@ -12,7 +11,6 @@ import '../styles/ImagePreview.css';
  * opened it.
  */
 function ImageLightbox({ src, alt, onClose }) {
-  const { t } = useTranslation();
   const closeButtonRef = useRef(null);
 
   useEffect(() => {
@@ -50,7 +48,7 @@ function ImageLightbox({ src, alt, onClose }) {
       className="image-lightbox"
       role="dialog"
       aria-modal="true"
-      aria-label={t('image_preview.dialog_label')}
+      aria-label="图片预览"
       onClick={(event) => {
         // The lightbox is portalled, but React still bubbles events through
         // the bubble that rendered the image (which toggles the message clock).
@@ -75,8 +73,8 @@ function ImageLightbox({ src, alt, onClose }) {
           event.stopPropagation();
           onClose();
         }}
-        aria-label={t('image_preview.close')}
-        title={t('image_preview.close')}
+        aria-label="关闭图片预览"
+        title="关闭图片预览"
       >
         <i className="bi bi-x-lg" aria-hidden="true" />
       </button>
@@ -96,14 +94,13 @@ export default function ImagePreview({
   imageClassName = '',
   title,
 }) {
-  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const handleOpen = useCallback(() => setOpen(true), []);
   const handleClose = useCallback(() => setOpen(false), []);
 
   if (!src) return null;
 
-  const resolvedAlt = alt || t('image_preview.default_alt');
+  const resolvedAlt = alt || '图片';
   const triggerClassName = className ? `image-preview ${className}` : 'image-preview';
   const thumbnailClassName = imageClassName
     ? `image-preview-thumb ${imageClassName}`
@@ -115,10 +112,10 @@ export default function ImagePreview({
         type="button"
         className={triggerClassName}
         onClick={handleOpen}
-        aria-label={t('image_preview.view', { alt: resolvedAlt })}
+        aria-label={`查看大图：${resolvedAlt}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={title || t('image_preview.view_hint')}
+        title={title || '点击查看大图'}
       >
         <img
           className={thumbnailClassName}

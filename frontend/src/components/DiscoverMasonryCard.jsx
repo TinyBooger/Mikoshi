@@ -1,5 +1,4 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import defaultPicture from '../assets/images/default-picture.png';
 import defaultAvatar from '../assets/images/default-avatar.png';
@@ -25,7 +24,6 @@ export default function DiscoverMasonryCard({
   likedOverride,
   priority = false,
 }) {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const { userData, sessionToken } = useContext(AuthContext);
   const [isMobile, setIsMobile] = useState(

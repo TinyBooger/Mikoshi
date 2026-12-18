@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useContext, useRef } from 'react';
 import { useNavigate, useLocation, useOutletContext } from 'react-router';
-import { useTranslation } from 'react-i18next';
 import DiscoverMasonryCard from '../components/DiscoverMasonryCard';
 import DiscoverMasonryGrid from '../components/DiscoverMasonryGrid';
 import UserCard from '../components/UserCard';
@@ -14,7 +13,6 @@ import textLogo from '../assets/images/logo_text.png';
 
 
 function SearchPage() {
-  const { t } = useTranslation();
   const { userData, sessionToken } = useContext(AuthContext);
   const navigate = useNavigate();
   const location = useLocation();
@@ -197,8 +195,8 @@ function SearchPage() {
   };
   const activeSortIcon = sortIconMap[activeSubTab] || '🔎';
   const activeSortLabel = activeMainTab !== 'users'
-    ? ({ popular: '热门', recommended: '为您推荐', recent: '最近' }[activeSubTab] || activeSortOption?.label || t('common.sort'))
-    : (activeSortOption?.label || t('common.sort'));
+    ? ({ popular: '热门', recommended: '为您推荐', recent: '最近' }[activeSubTab] || activeSortOption?.label || '排序')
+    : (activeSortOption?.label || '排序');
   const activeMainTabIndex = Math.max(0, MAIN_TABS.findIndex(tab => tab.key === activeMainTab));
   const isPopularSortActive = activeSubTab === 'popular';
 
@@ -603,8 +601,8 @@ function SearchPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.28rem', paddingLeft: '0.18rem' }}>
             <button
               onClick={() => setShowOnboarding(true)}
-              aria-label={t('onboarding.replay_tour')}
-              title={t('onboarding.replay_tour')}
+              aria-label="重播引导"
+              title="重播引导"
               style={{
                 border: 'none',
                 background: 'transparent',
@@ -980,7 +978,7 @@ function SearchPage() {
 
       <button
         onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-        aria-label={t('common.back_to_top')}
+        aria-label="返回顶部"
         style={{
           position: 'fixed',
           right: isMobile ? '12px' : '20px',

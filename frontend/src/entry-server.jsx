@@ -5,7 +5,6 @@ import BrowsePage from './pages/BrowsePage.jsx';
 import { AuthProvider } from './components/AuthProvider.jsx';
 import Layout from './components/Layout.jsx';
 import ToastProvider from './components/ToastProvider.jsx';
-import './i18n.js';
 
 export function renderLandingPage(initialBrowseData) {
   const router = createMemoryRouter([

@@ -1,9 +1,6 @@
 import React from 'react';
-import { useTranslation } from 'react-i18next';
 
 export default function TermsOfServicePage() {
-  const { t, i18n } = useTranslation();
-  const isChinese = i18n.language === 'zh';
 
   return (
     <div style={{
@@ -18,150 +15,72 @@ export default function TermsOfServicePage() {
       <div style={{ minHeight: '100%', backgroundColor: '#f8f9fa', padding: '2rem' }}>
       <div className="container" style={{ maxWidth: 800 }}>
         <div style={{ backgroundColor: 'white', padding: '3rem', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-          <h1 className="mb-4">{t('terms.title')}</h1>
-          <p className="text-muted mb-4">{t('terms.last_updated')}: 2025-11-17</p>
+          <h1 className="mb-4">语伴岛 用户服务协议</h1>
+          <p className="text-muted mb-4">最后更新: 2025-11-17</p>
 
-          {isChinese ? (
-            <>
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.header.title')}</h2>
-                <p>{t('terms.header.content')}</p>
-              </section>
+            <section className="mb-4">
+              <h2 className="h4 mb-3">首部及提示</h2>
+              <p>欢迎您使用【语伴岛】！本服务协议（以下简称"本协议"）由您（以下简称"用户"或"您"）与本网站运营者（以下简称"运营者"或"我们"）共同签订。在开始使用本网站之前，请您务必审慎阅读、充分理解本协议及各条款内容，特别是涉及您重大权益及我们免责声明的条款。</p>
+            </section>
 
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.general.title')}</h2>
-                <p>{t('terms.general.content1')}</p>
-                <p>{t('terms.general.content2')}</p>
-              </section>
+            <section className="mb-4">
+              <h2 className="h4 mb-3">一、总则</h2>
+              <p>1.1 本网站是由个人开发并运营的、用于技术测试与学习的非营利性AI聊天项目（以下简称"本服务"）。本网站已通过个人备案，性质为个人测试网站。</p>
+              <p>1.2 您通过勾选"同意"或实际使用本服务的行为，即表示您已充分阅读、理解并接受本协议的全部内容，本协议即产生法律约束力。</p>
+            </section>
 
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.service.title')}</h2>
-                <p>{t('terms.service.content1')}</p>
-                <p>{t('terms.service.content2')}</p>
-              </section>
+            <section className="mb-4">
+              <h2 className="h4 mb-3">二、服务内容与性质</h2>
+              <p>2.1 我们通过本网站向您提供基于人工智能技术的在线对话服务。鉴于测试性质，我们无法保证服务的持续性、稳定性和安全性，可能会出现中断、延迟、数据丢失等情况。</p>
+              <p>2.2 本服务生成的所有内容（包括但不限于文本、代码、建议等）均由人工智能模型自动产生，不代表运营者的观点和立场，也不构成任何专业、法律或医疗建议。您应对生成内容的准确性、完整性和适用性进行独立判断。</p>
+            </section>
 
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.conduct.title')}</h2>
-                <p>{t('terms.conduct.content1')}</p>
-                <p>{t('terms.conduct.prohibited1')}</p>
-                <p>{t('terms.conduct.prohibited2')}</p>
-                <p>{t('terms.conduct.prohibited3')}</p>
-                <p>{t('terms.conduct.prohibited4')}</p>
-                <p>{t('terms.conduct.prohibited5')}</p>
-                <p>{t('terms.conduct.content2')}</p>
-              </section>
+            <section className="mb-4">
+              <h2 className="h4 mb-3">三、用户行为规范</h2>
+              <p>3.1 您承诺并保证遵守中华人民共和国一切相关法律法规，并承诺不利用本服务从事以下行为：</p>
+              <p>（1）生成、发布、传播含有反对宪法确定的基本原则、危害国家安全、泄露国家秘密、颠覆国家政权、破坏国家统一、损害国家荣誉和利益、煽动民族仇恨、民族歧视、破坏民族团结、破坏国家宗教政策、宣扬邪教和封建迷信、淫秽、色情、赌博、暴力、凶杀、恐怖或者教唆犯罪、侮辱或者诽谤他人、侵害他人合法权益等法律、行政法规禁止的内容；</p>
+              <p>（2）将本服务用于任何商业用途，包括但不限于用于商业咨询、客户服务或批量内容生成；</p>
+              <p>（3）进行任何破坏或试图破坏网络安全的行为，包括但不限于黑客攻击、过度占用网络资源、植入计算机病毒；</p>
+              <p>（4）未经授权访问或试图访问本服务的任何部分；</p>
+              <p>（5）干扰或破坏本服务或其连接的任何服务器或网络。</p>
+              <p>3.2 您应妥善保管您的账户信息，并对您账户下的所有行为承担全部责任。</p>
+            </section>
 
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.intellectual_property.title')}</h2>
-                <p>{t('terms.intellectual_property.content1')}</p>
-                <p>{t('terms.intellectual_property.content2')}</p>
-              </section>
+            <section className="mb-4">
+              <h2 className="h4 mb-3">四、知识产权</h2>
+              <p>4.1 运营者拥有本网站服务及相关软件、技术的知识产权。</p>
+              <p>4.2 对于您输入提示词后由本服务生成的内容，相关的知识产权归属可在遵守本协议的前提下由您享有，但我们保留为服务改进之目的对生成内容进行分析和处理的权利。</p>
+            </section>
 
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.disclaimer.title')}</h2>
-                <p>{t('terms.disclaimer.content1')}</p>
-                <p>{t('terms.disclaimer.content2')}</p>
-                <p>{t('terms.disclaimer.reason1')}</p>
-                <p>{t('terms.disclaimer.reason2')}</p>
-                <p>{t('terms.disclaimer.reason3')}</p>
-                <p>{t('terms.disclaimer.reason4')}</p>
-                <p>{t('terms.disclaimer.reason5')}</p>
-                <p>{t('terms.disclaimer.content3')}</p>
-              </section>
+            <section className="mb-4">
+              <h2 className="h4 mb-3">五、免责与责任限制</h2>
+              <p>5.1 本服务按"现状"和"可用性"提供。运营者明确表示不提供任何类型的担保，不论是明示的或默示的。</p>
+              <p>5.2 运营者不对因以下原因导致的服务中断、数据丢失或其它损失承担责任：</p>
+              <p>（1）不可抗力（如地震、洪水、网络攻击等）；</p>
+              <p>（2）您的电脑软件、系统、硬件和通信线路出现故障；</p>
+              <p>（3）您的不当操作；</p>
+              <p>（4）政府行为或依据法律法规的变化；</p>
+              <p>（5）其他非因运营者过错的原因。</p>
+              <p>5.3 在任何情况下，运营者对您的全部直接或间接损失的赔偿责任总额不应超过零元人民币。</p>
+            </section>
 
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.privacy_reference.title')}</h2>
-                <p>{t('terms.privacy_reference.content')}</p>
-              </section>
+            <section className="mb-4">
+              <h2 className="h4 mb-3">六、隐私保护</h2>
+              <p>关于我们如何收集、使用、存储和保护您的个人信息，请详见《隐私政策》。该政策为本协议不可分割的一部分。</p>
+            </section>
 
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.changes.title')}</h2>
-                <p>{t('terms.changes.content1')}</p>
-                <p>{t('terms.changes.content2')}</p>
-                <p>{t('terms.changes.content3')}</p>
-              </section>
+            <section className="mb-4">
+              <h2 className="h4 mb-3">七、协议的变更与终止</h2>
+              <p>7.1 我们有权在必要时修改本协议条款。更新后的协议将在网站上公布并生效。如您不同意变更，请立即停止使用本服务。</p>
+              <p>7.2 我们有权根据自身运营情况，随时中止或终止向您提供本服务，无需承担任何责任。</p>
+              <p>7.3 如您违反本协议，我们有权单方面终止向您提供服务，并保留追究相关法律责任的权利。</p>
+            </section>
 
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.other.title')}</h2>
-                <p>{t('terms.other.content1')}</p>
-                <p>{t('terms.other.content2')}</p>
-              </section>
-            </>
-          ) : (
-            <>
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.acceptance.title')}</h2>
-                <p>{t('terms.acceptance.content')}</p>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.service_description.title')}</h2>
-                <p>{t('terms.service_description.content')}</p>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.user_accounts.title')}</h2>
-                <p>{t('terms.user_accounts.content')}</p>
-                <ul>
-                  <li>{t('terms.user_accounts.responsibility1')}</li>
-                  <li>{t('terms.user_accounts.responsibility2')}</li>
-                  <li>{t('terms.user_accounts.responsibility3')}</li>
-                </ul>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.user_content.title')}</h2>
-                <p>{t('terms.user_content.content')}</p>
-                <ul>
-                  <li>{t('terms.user_content.prohibited1')}</li>
-                  <li>{t('terms.user_content.prohibited2')}</li>
-                  <li>{t('terms.user_content.prohibited3')}</li>
-                  <li>{t('terms.user_content.prohibited4')}</li>
-                </ul>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.intellectual_property.title')}</h2>
-                <p>{t('terms.intellectual_property.content')}</p>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.prohibited_conduct.title')}</h2>
-                <ul>
-                  <li>{t('terms.prohibited_conduct.item1')}</li>
-                  <li>{t('terms.prohibited_conduct.item2')}</li>
-                  <li>{t('terms.prohibited_conduct.item3')}</li>
-                  <li>{t('terms.prohibited_conduct.item4')}</li>
-                  <li>{t('terms.prohibited_conduct.item5')}</li>
-                </ul>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.termination.title')}</h2>
-                <p>{t('terms.termination.content')}</p>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.disclaimer.title')}</h2>
-                <p>{t('terms.disclaimer.content')}</p>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.limitation.title')}</h2>
-                <p>{t('terms.limitation.content')}</p>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.changes.title')}</h2>
-                <p>{t('terms.changes.content')}</p>
-              </section>
-
-              <section className="mb-4">
-                <h2 className="h4 mb-3">{t('terms.contact.title')}</h2>
-                <p>{t('terms.contact.content')}</p>
-              </section>
-            </>
-          )}
+            <section className="mb-4">
+              <h2 className="h4 mb-3">八、其他</h2>
+              <p>8.1 本协议的解释、效力及纠纷的解决，适用中华人民共和国法律。</p>
+              <p>8.2 若您与本运营者就本协议发生任何争议，应首先通过友好协商解决；协商不成的，您同意将争议提交至有管辖权的人民法院诉讼解决。</p>
+            </section>
         </div>
       </div>
     </div>

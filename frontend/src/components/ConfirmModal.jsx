@@ -1,11 +1,9 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from 'react-i18next';
 import PrimaryButton from './PrimaryButton';
 import SecondaryButton from './SecondaryButton';
 
 export default function ConfirmModal({ show, title = 'Confirm', message = '', onConfirm, onCancel, confirmText, cancelText }) {
-  const { t } = useTranslation();
   if (!show) return null;
 
   const modalContent = (
@@ -16,8 +14,8 @@ export default function ConfirmModal({ show, title = 'Confirm', message = '', on
         </div>
         <div style={styles.body}>{message}</div>
         <div style={styles.footer}>
-          <SecondaryButton onClick={onCancel}>{cancelText || t('common.cancel')}</SecondaryButton>
-          <PrimaryButton onClick={onConfirm}>{confirmText || t('common.confirm')}</PrimaryButton>
+          <SecondaryButton onClick={onCancel}>{cancelText || '取消'}</SecondaryButton>
+          <PrimaryButton onClick={onConfirm}>{confirmText || '确认'}</PrimaryButton>
         </div>
       </div>
     </div>

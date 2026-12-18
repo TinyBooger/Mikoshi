@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import TextButton from './TextButton';
-import { useTranslation } from 'react-i18next';
 
 /**
  * HorizontalCardSection - reusable section for displaying cards with scroll buttons and header
@@ -14,7 +13,6 @@ import { useTranslation } from 'react-i18next';
  *   navigate: function (for navigation)
  */
 function HorizontalCardSection({ title, subtitle, moreLink, contents, scrollState, scrollId, navigate, onMore, showMoreButton = true, itemWidth, itemHeight, itemGap }) {
-  const { t } = useTranslation();
   // Mobile viewport detection
   const [isMobile, setIsMobile] = useState(window.innerWidth < 600);
   const [hovered, setHovered] = useState(false);
@@ -71,7 +69,7 @@ function HorizontalCardSection({ title, subtitle, moreLink, contents, scrollStat
               isMobile={isMobile}
               onClick={() => onMore ? onMore() : navigate(moreLink)}
             >
-              {t('home.more')}
+              更多
             </TextButton>
           ) : null}
         </div>
@@ -141,9 +139,9 @@ function HorizontalCardSection({ title, subtitle, moreLink, contents, scrollStat
           }}
         >
           {contents === null || typeof contents === 'undefined' ? (
-            <div className="text-muted py-4">{t('home.loading')}</div>
+            <div className="text-muted py-4">加载中...</div>
           ) : contents.length === 0 ? (
-            <div className="text-muted py-4">{t('home.no_items')}</div>
+            <div className="text-muted py-4">未找到项目。</div>
           ) : (
             Array.isArray(contents) && contents.map(c => {
               // Card width/height logic

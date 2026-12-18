@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import ContextWindowIndicator from '../ContextWindowIndicator';
 import ImagePreview from '../ImagePreview';
 import { CreditLockedBanner, BanBanner } from '../ChatBanners';
@@ -98,7 +97,6 @@ const ChatInputBar = React.memo(function ChatInputBar({
   inputSetterRef,
   onAbort,
 }) {
-  const { t } = useTranslation();
   const { isStreaming, sending } = useChatRuntimeValue(chatState, 'sendStatus');
   const [input, setInputState] = useState('');
   const [imageAttachments, setImageAttachments] = useState([]);
@@ -240,11 +238,11 @@ const ChatInputBar = React.memo(function ChatInputBar({
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (imageAttachments.some((attachment) => attachment.status === 'uploading')) {
-      toast.show(t('chat_composer.wait_for_image_upload'), { type: 'warning' });
+      toast.show('请等待图片上传完成后再发送。', { type: 'warning' });
       return;
     }
     if (imageAttachments.some((attachment) => attachment.status === 'failed')) {
-      toast.show(t('chat_composer.remove_failed_images'), { type: 'warning' });
+      toast.show('请移除上传失败的图片后再发送。', { type: 'warning' });
       return;
     }
     await stopVoiceInput();
@@ -268,11 +266,11 @@ const ChatInputBar = React.memo(function ChatInputBar({
 
     for (const file of files) {
       if (!SUPPORTED_CHAT_IMAGE_MIME_TYPES.has(file.type)) {
-        toast.show(t('chat_composer.image_unsupported_type'), { type: 'error' });
+        toast.show('请选择 JPEG、PNG、GIF、WebP、BMP 或 TIFF 图片。', { type: 'error' });
         continue;
       }
       if (file.size > MAX_CHAT_IMAGE_FILE_BYTES) {
-        toast.show(t('chat_composer.image_too_large'), { type: 'error' });
+        toast.show('图片不能超过 10 MB。', { type: 'error' });
         continue;
       }
 
@@ -299,7 +297,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
           body: formData,
         });
         if (typeof result?.image_id !== 'string' || !result.image_id.trim()) {
-          throw new Error(t('chat_composer.image_upload_missing_id'));
+          throw new Error('上传响应中缺少图片编号。');
         }
         setImageAttachments((previous) => previous.map((item) => (
           item.id === attachment.id
@@ -311,7 +309,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
           setImageAttachments((previous) => previous.map((item) => (
             item.id === attachment.id ? { ...item, status: 'failed' } : item
           )));
-          toast.show(`${t('chat_composer.image_upload_failed')}: ${error.message}`, { type: 'error' });
+          toast.show(`图片上传失败: ${error.message}`, { type: 'error' });
         }
       } finally {
         imageUploadControllersRef.current.delete(controller);
@@ -377,7 +375,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
               <div
                 className="chat-composer-image-previews"
                 role="list"
-                aria-label={t('chat_composer.image_previews')}
+                aria-label="已选择的图片"
                 aria-live="polite"
               >
                 {imageAttachments.map((attachment) => (
@@ -389,17 +387,17 @@ const ChatInputBar = React.memo(function ChatInputBar({
                   >
                     <ImagePreview
                       src={attachment.previewUrl}
-                      alt={t('chat_composer.image_preview_alt', { name: attachment.name })}
+                      alt={`${attachment.name}的预览`}
                     />
                     <span className={`chat-composer-image-status chat-composer-image-status--${attachment.status}`}>
-                      {t(`chat_composer.image_${attachment.status}`)}
+                      {attachment.status === 'uploading' ? '正在上传…' : attachment.status === 'uploaded' ? '上传完成' : '上传失败'}
                     </span>
                     <button
                       type="button"
                       className="chat-composer-image-remove"
                       onClick={() => removeImageAttachment(attachment.id)}
                       disabled={attachment.status === 'uploading'}
-                      aria-label={t('chat_composer.remove_image', { name: attachment.name })}
+                      aria-label={`移除${attachment.name}`}
                     >
                       <i className="bi bi-x" aria-hidden="true"></i>
                     </button>
@@ -449,8 +447,8 @@ const ChatInputBar = React.memo(function ChatInputBar({
                 className="chat-composer-image-button"
                 onClick={() => imageInputRef.current?.click()}
                 disabled={sending || creditLocked}
-                title={t('chat_composer.add_image')}
-                aria-label={t('chat_composer.add_image')}
+                title="添加图片"
+                aria-label="添加图片"
               >
                 <i className="bi bi-image" aria-hidden="true"></i>
               </button>
@@ -460,7 +458,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
                 accept="image/bmp,image/gif,image/jpeg,image/png,image/tiff,image/webp"
                 multiple
                 onChange={handleImageFilesSelected}
-                aria-label={t('chat_composer.add_image')}
+                aria-label="添加图片"
                 hidden
               />
               <ChatSendButton

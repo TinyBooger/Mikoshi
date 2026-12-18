@@ -1,7 +1,6 @@
 
 
 import React, { createContext, useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { getApiErrorMessage } from '../utils/apiErrorUtils';
 import { stripChatHistoryMessages } from '../utils/chatHistoryMetadata';
 
@@ -105,7 +104,6 @@ export function AuthProvider({ children, initialState = null }) {
   // Background validation never blocks the first paint.
   const [loading, setLoading] = useState(initialState?.loading ?? false);
   const [error, setError] = useState(null);
-  const { t } = useTranslation();
 
   // Fetch user data using session token
   const fetchUserData = useCallback(async ({ silent = false } = {}) => {
@@ -323,9 +321,9 @@ export function AuthProvider({ children, initialState = null }) {
         }}>
           <div style={{ textAlign: 'center' }}>
             <div className="spinner-border text-primary" role="status" style={{ width: 48, height: 48 }}>
-              <span className="visually-hidden">{t('auth_provider.loading')}</span>
+              <span className="visually-hidden">加载中...</span>
             </div>
-            <div style={{ marginTop: 16, color: '#222', fontWeight: 500 }}>{t('auth_provider.loading_user_session')}</div>
+            <div style={{ marginTop: 16, color: '#222', fontWeight: 500 }}>正在加载用户会话...</div>
           </div>
         </div>
       )}

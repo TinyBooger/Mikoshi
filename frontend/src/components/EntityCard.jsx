@@ -1,5 +1,4 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import defaultPicture from '../assets/images/default-picture.png';
 import defaultAvatar from '../assets/images/default-avatar.png';
@@ -28,7 +27,6 @@ export default function EntityCard({
   hideCreator = false,
   hideDetailButton = false,
 }) {
-  const { t } = useTranslation();
   const { userData } = useContext(AuthContext);
   // Mobile viewport detection
   const [isMobile, setIsMobile] = useState(window.innerWidth < 600);

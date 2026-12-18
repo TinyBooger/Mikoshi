@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useContext } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router';
-import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '../components/AuthProvider';
 import PageWrapper from '../components/PageWrapper';
@@ -17,7 +16,6 @@ import defaultScene from '../assets/images/default-scene.svg';
 import { normalizeExampleMessage } from '../utils/exampleMessages';
 
 export default function EntityDetailPage() {
-  const { t } = useTranslation();
   const { type, id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -572,7 +570,7 @@ export default function EntityDetailPage() {
                         e.currentTarget.style.background = isFollowing ? 'rgba(200,193,225,0.18)' : 'rgba(200,193,225,0.55)';
                       }}
                     >
-                      {isFollowing ? t('user_card.unfollow') : t('user_card.follow')}
+                      {isFollowing ? '取消关注' : '关注'}
                     </button>
                   </div>
                 )}
@@ -1010,8 +1008,8 @@ export default function EntityDetailPage() {
         show={showForkAdvancedConfirm}
         title="二次创作长设定角色"
         message="该角色包含长设定和进阶配置，这些内容仅限 Pro 用户使用，不会被复制到您的版本。是否继续？"
-        confirmText={t('common.confirm', '继续')}
-        cancelText={t('common.cancel', '取消')}
+        confirmText="确认"
+        cancelText="取消"
         onConfirm={() => { setShowForkAdvancedConfirm(false); doForkNavigate(); }}
         onCancel={() => setShowForkAdvancedConfirm(false)}
       />

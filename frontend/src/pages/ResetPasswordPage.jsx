@@ -1,11 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { useTranslation } from 'react-i18next';
 import PrimaryButton from '../components/PrimaryButton';
 import TextButton from '../components/TextButton';
 
 export default function ResetPasswordPage() {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   
   // 选项卡：'phone' 或 'email'

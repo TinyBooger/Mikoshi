@@ -3,10 +3,8 @@ import Cropper from 'react-easy-crop';
 import { getCroppedImg, fileNameWithExt } from '../utils/imageUtils';
 import PrimaryButton from './PrimaryButton';
 import SecondaryButton from './SecondaryButton';
-import { useTranslation } from 'react-i18next';
 
 export default function ImageCropModal({ srcFile, onCancel, onSave, size = 200, mode = 'avatar', hideOriginal = false }) {
-  const { t } = useTranslation();
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 600);
   useEffect(() => {
     const handler = () => setIsMobile(window.innerWidth < 600);
@@ -87,14 +85,14 @@ export default function ImageCropModal({ srcFile, onCancel, onSave, size = 200, 
   const isSquare = mode === 'square';
   const originalTitle = '角色封面';
   const originalDescription = isSquare
-    ? t('image_crop_modal.original_desc_square')
-    : t('image_crop_modal.original_desc_avatar');
+    ? '这是裁剪前的原始图片。'
+    : '这张完整图片将作为封面图使用。';
   const cropTitle = isSquare
-    ? t('image_crop_modal.crop_title_square')
-    : t('image_crop_modal.crop_title_avatar');
+    ? '裁剪区域'
+    : '裁剪头像';
   const cropDescription = isSquare
-    ? t('image_crop_modal.crop_desc_square')
-    : t('image_crop_modal.crop_desc_avatar');
+    ? '拖动并缩放裁剪框，选择最终展示区域。'
+    : '拖动并缩放裁剪框，选择头像区域。';
 
   if (!srcFile) return null;
 
@@ -103,7 +101,7 @@ export default function ImageCropModal({ srcFile, onCancel, onSave, size = 200, 
       <div className="modal-dialog" style={{ maxWidth: 820, width: '100%', margin: isMobile ? '16px 0' : undefined }}>        
         <div className="modal-content" style={{ borderRadius: isMobile ? 16 : 12, overflow: 'hidden' }}>
           <div className="modal-header">
-            <h5 className="modal-title">{t('image_crop_modal.title')}</h5>
+            <h5 className="modal-title">裁剪图片</h5>
             <button type="button" className="btn-close" onClick={onCancel}></button>
           </div>
           <div className="modal-body" style={{ padding: 12, overflowY: 'auto', maxHeight: isMobile ? '80vh' : '75vh' }}>
@@ -134,7 +132,7 @@ export default function ImageCropModal({ srcFile, onCancel, onSave, size = 200, 
                   {imageSrc ? (
                     <img
                       src={imageSrc}
-                      alt={t('image_crop_modal.original_preview_alt')}
+                      alt="原图预览"
                       onLoad={e => {
                         const r = e.currentTarget.naturalWidth / e.currentTarget.naturalHeight;
                         if (Number.isFinite(r) && r > 0) setOriginalImgRatio(r);
@@ -142,7 +140,7 @@ export default function ImageCropModal({ srcFile, onCancel, onSave, size = 200, 
                       style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                     />
                   ) : (
-                    <div style={{ color: '#888' }}>{t('image_crop_modal.preview')}</div>
+                    <div style={{ color: '#888' }}>预览</div>
                   )}
                 </div>
               </div>
@@ -198,18 +196,18 @@ export default function ImageCropModal({ srcFile, onCancel, onSave, size = 200, 
                 </div>
 
                 <div style={{ marginTop: 8 }}>
-                  <div className="text-muted" style={{ fontSize: '0.78rem', marginBottom: 6 }}>{t('image_crop_modal.avatar_preview_label')}</div>
+                  <div className="text-muted" style={{ fontSize: '0.78rem', marginBottom: 6 }}>裁剪结果预览</div>
                   <div style={{ width: size, height: size, borderRadius: isSquare ? 8 : '50%', overflow: 'hidden', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #e9ecef' }}>
                     {previewLoading ? (
                       <div className="spinner-border text-secondary" role="status" style={{ width: 36, height: 36 }}>
-                        <span className="visually-hidden">{t('common.loading')}</span>
+                        <span className="visually-hidden">加载中...</span>
                       </div>
                     ) : previewDataUrl ? (
-                      <img src={previewDataUrl} alt={t('image_crop_modal.cropped_preview_alt')} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src={previewDataUrl} alt="裁剪预览" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     ) : imageSrc ? (
-                      <img src={imageSrc} alt={t('image_crop_modal.cropped_preview_alt')} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src={imageSrc} alt="裁剪预览" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     ) : (
-                      <div style={{ color: '#888' }}>{t('image_crop_modal.preview')}</div>
+                      <div style={{ color: '#888' }}>预览</div>
                     )}
                   </div>
                 </div>
@@ -217,8 +215,8 @@ export default function ImageCropModal({ srcFile, onCancel, onSave, size = 200, 
             </div>
           </div>
           <div className="modal-footer" style={{ display: 'flex', gap: 8 }}>
-            <SecondaryButton onClick={onCancel}>{t('image_crop_modal.cancel')}</SecondaryButton>
-            <PrimaryButton onClick={handleSave}>{t('image_crop_modal.save')}</PrimaryButton>
+            <SecondaryButton onClick={onCancel}>取消</SecondaryButton>
+            <PrimaryButton onClick={handleSave}>保存</PrimaryButton>
           </div>
         </div>
       </div>

@@ -3,7 +3,6 @@ import OrderHistoryTab from './OrderHistoryTab.jsx';
 import PageWrapper from '../components/PageWrapper';
 import { AuthContext } from '../components/AuthProvider';
 import { useToast } from '../components/ToastProvider';
-import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import ProblemReportModal from '../components/ProblemReportModal';
 
@@ -43,7 +42,6 @@ function HelpFaqItem({ question, answer }) {
 export default function SettingsPage() {
   const { userData, sessionToken, refreshUserData, logout } = useContext(AuthContext);
   const toast = useToast();
-  const { t, i18n } = useTranslation();
 
   // Deep-link support (mirrors ProfilePage's ?tab= convention):
   // /settings?tab=help&report=1 opens the Help section and auto-opens the problem report modal
@@ -91,7 +89,6 @@ export default function SettingsPage() {
   const [deleteError, setDeleteError] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [sendingDeleteCode, setSendingDeleteCode] = useState(false);
-  const [lang, setLang] = useState('zh');
   const [showProblemReport, setShowProblemReport] = useState(openReportFromUrl);
   const [isCompact, setIsCompact] = useState(window.innerWidth < 992);
   const [myReports, setMyReports] = useState([]);
@@ -182,14 +179,6 @@ export default function SettingsPage() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Set default language to Chinese
-  React.useEffect(() => {
-    if (i18n.language !== 'zh') {
-      i18n.changeLanguage('zh');
-      setLang('zh');
-    }
-  }, [i18n]);
-
   React.useEffect(() => {
     if (activeSection !== 'reports' || !sessionToken) return undefined;
 
@@ -222,12 +211,6 @@ export default function SettingsPage() {
 
   if (!userData) return null;
 
-  const handleLangToggle = (newLang) => {
-    i18n.changeLanguage(newLang);
-    setLang(newLang);
-    toast.show('语言已切换到中文', { type: 'info' });
-  };
-
   const doChangePassword = async (e) => {
     e?.preventDefault();
     setPasswordError('');
@@ -256,7 +239,7 @@ export default function SettingsPage() {
           toast.show(msg, { type: 'error' });
         }
     } catch (err) {
-      toast.show(t('common.network_error'), { type: 'error' });
+      toast.show('????', { type: 'error' });
     } finally {
       setChangingPassword(false);
     }
@@ -309,7 +292,7 @@ export default function SettingsPage() {
         toast.show(msg, { type: 'error' });
       }
     } catch (err) {
-      toast.show(t('common.network_error'), { type: 'error' });
+      toast.show('????', { type: 'error' });
     } finally {
       setEmailSending(false);
     }
@@ -335,7 +318,7 @@ export default function SettingsPage() {
         toast.show(msg, { type: 'error' });
       }
     } catch (err) {
-      toast.show(t('common.network_error'), { type: 'error' });
+      toast.show('????', { type: 'error' });
     } finally {
       setChangingEmail(false);
     }
@@ -446,7 +429,7 @@ export default function SettingsPage() {
         toast.show(msg, { type: 'error' });
       }
     } catch (err) {
-      toast.show(t('common.network_error'), { type: 'error' });
+      toast.show('????', { type: 'error' });
     } finally {
       setSendingCode(false);
     }
@@ -472,7 +455,7 @@ export default function SettingsPage() {
         toast.show(msg, { type: 'error' });
       }
     } catch (err) {
-      toast.show(t('common.network_error'), { type: 'error' });
+      toast.show('????', { type: 'error' });
     } finally {
       setVerifyingCode(false);
     }
@@ -502,7 +485,7 @@ export default function SettingsPage() {
         toast.show(msg, { type: 'error' });
       }
     } catch (err) {
-      toast.show(t('common.network_error'), { type: 'error' });
+      toast.show('????', { type: 'error' });
     } finally {
       setSendingCode(false);
     }
@@ -528,7 +511,7 @@ export default function SettingsPage() {
         toast.show(msg, { type: 'error' });
       }
     } catch (err) {
-      toast.show(t('common.network_error'), { type: 'error' });
+      toast.show('????', { type: 'error' });
     } finally {
       setVerifyingCode(false);
     }
@@ -1133,11 +1116,10 @@ export default function SettingsPage() {
                 <p>当前语言: <strong>中文</strong></p>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <AppButton 
-                    onClick={() => handleLangToggle('zh')}
-                    disabled={lang === 'zh'}
+                    disabled
                     style={{ 
-                      background: lang === 'zh' ? '#ede7f7' : '#f3f4f6',
-                      color: lang === 'zh' ? '#5f567f' : '#6c757d',
+                      background: '#ede7f7',
+                      color: '#5f567f',
                     }}
                   >
                     中文

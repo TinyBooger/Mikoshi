@@ -1,10 +1,8 @@
 import React from 'react';
 import { useNavigate } from 'react-router';
-import { useTranslation } from 'react-i18next';
 
 export default function NotFoundPage() {
   const navigate = useNavigate();
-  const { t } = useTranslation();
 
   return (
     <div className="d-flex flex-column align-items-center justify-content-center min-vh-100 p-4">

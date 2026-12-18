@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useContext } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import defaultAvatar from '../assets/images/default-avatar.png';
 import EntityCard from './EntityCard';
@@ -13,7 +12,6 @@ import { AuthContext } from './AuthProvider';
  *  - disableClick?: boolean
  */
 export default function UserCard({ user, onClick, disableClick = false, isFollowing: isFollowingProp, onFollowChange }) {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const { userData, sessionToken } = useContext(AuthContext);
 
@@ -141,26 +139,26 @@ export default function UserCard({ user, onClick, disableClick = false, isFollow
               overflow: 'hidden',
             }}
           >
-            {bio || <span style={{ opacity: 0.5, fontStyle: 'italic' }}>{t('user_card.no_bio')}</span>}
+            {bio || <span style={{ opacity: 0.5, fontStyle: 'italic' }}>暂无简介</span>}
           </p>
         </div>
 
         {/* Stats */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexShrink: 0 }}>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '0.25rem' }}>{t('user_card.chats')}</div>
+            <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '0.25rem' }}>聊天</div>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#232323' }}>
               {typeof views === 'number' ? views.toLocaleString() : 0}
             </div>
           </div>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '0.25rem' }}>{t('user_card.likes')}</div>
+            <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '0.25rem' }}>点赞</div>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#232323' }}>
               {typeof likes === 'number' ? likes.toLocaleString() : 0}
             </div>
           </div>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '0.25rem' }}>{t('user_card.characters_created')}</div>
+            <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '0.25rem' }}>角色</div>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#232323' }}>
               {typeof characters_created === 'number' ? characters_created.toLocaleString() : 0}
             </div>
@@ -198,7 +196,7 @@ export default function UserCard({ user, onClick, disableClick = false, isFollow
                   : 'rgba(200,193,225,0.55)';
               }}
             >
-              {isFollowing ? t('user_card.unfollow') : t('user_card.follow')}
+              {isFollowing ? '取消关注' : '关注'}
             </button>
           )}
         </div>
@@ -207,7 +205,7 @@ export default function UserCard({ user, onClick, disableClick = false, isFollow
       {displayedRecentContent.length > 0 && (
         <div style={{ marginTop: '0.75rem' }} onClick={(e) => e.stopPropagation()}>
           <div style={{ fontSize: '0.72rem', color: '#888', marginBottom: '0.35rem', fontWeight: 600 }}>
-            {t('user_card.recent_characters')}
+            最新作品
           </div>
           <div
             style={{

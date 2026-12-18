@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import defaultPicture from '../assets/images/default-picture.png';
 import defaultScene from '../assets/images/default-scene.svg';
@@ -13,7 +12,6 @@ import defaultScene from '../assets/images/default-scene.svg';
  *  - disableClick?: boolean
  */
 export default function SceneCard({ type, entity, onClick, disableClick = false }) {
-  const { t } = useTranslation();
   const navigate = useNavigate();
 
   // Mobile viewport detection

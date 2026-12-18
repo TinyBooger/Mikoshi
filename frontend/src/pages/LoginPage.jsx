@@ -1,6 +1,5 @@
 import React, { useState, useContext, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router';
-import { useTranslation } from 'react-i18next';
 import logo from '../assets/images/logo.png';
 import { AuthContext } from '../components/AuthProvider';
 import { useToast } from '../components/ToastProvider';
@@ -9,7 +8,6 @@ import TextButton from '../components/TextButton';
 import IcpFiling from '../components/IcpFiling';
 
 export default function LoginPage() {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const from = location.state?.from || null;
@@ -47,7 +45,7 @@ export default function LoginPage() {
     const safePwd = pwd || '';
 
     if (!safeEmail || !safePwd) {
-      const msg = t('welcome.invalid_credentials');
+      const msg = '邮箱或密码不正确';
       setError(msg);
       if (toast && toast.show) toast.show(msg, { type: 'error' });
       return;
@@ -56,7 +54,7 @@ export default function LoginPage() {
     if (success) {
       navigate(from || '/', { replace: true });
     } else {
-      const msg = t('welcome.invalid_credentials');
+      const msg = '邮箱或密码不正确';
       setError(msg);
       if (toast && toast.show) toast.show(msg, { type: 'error' });
       setPasswordCaptchaVerified(false);
@@ -70,7 +68,7 @@ export default function LoginPage() {
     if (loading) return;
 
     if (!email.trim() || !password.trim()) {
-      const msg = t('welcome.invalid_credentials');
+      const msg = '邮箱或密码不正确';
       setError(msg);
       toast?.show(msg, { type: 'error' });
       return;
@@ -321,14 +319,14 @@ export default function LoginPage() {
         <div className="text-center" style={{ marginBottom: 32 }}>
           <img
             src={logo}
-            alt={t('common.logo_alt')}
+            alt="语伴岛 Logo"
             style={{ width: 80, height: 80, objectFit: 'contain', marginBottom: 20 }}
           />
           <h1 className="mb-2" style={{ fontWeight: 700, fontSize: '2rem', color: '#1a1a2e' }}>
-            {t('welcome.title')}
+            欢迎来到语伴岛
           </h1>
           <p className="text-muted mb-0" style={{ fontSize: '1rem' }}>
-            {t('welcome.subtitle')}
+            您的协作故事与创意世界之门。
           </p>
         </div>
 
@@ -564,7 +562,7 @@ export default function LoginPage() {
             </PrimaryButton>
             <div className="text-center mt-3">
               <TextButton onClick={() => navigate('/reset-password')}>
-                {t('common.forgot_password')}
+                忘记密码？
               </TextButton>
             </div>
           </form>
@@ -643,7 +641,7 @@ export default function LoginPage() {
                     name="password"
                     autoComplete="current-password"
                     className="form-control"
-                    placeholder={t('welcome.password')}
+                    placeholder="密码"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -669,11 +667,11 @@ export default function LoginPage() {
               onMouseEnter={e => { e.currentTarget.style.background = '#6e6394'; }}
               onMouseLeave={e => { e.currentTarget.style.background = '#7f72a8'; }}
             >
-              {loading ? '处理中...' : t('welcome.login')}
+              {loading ? '处理中...' : '登录'}
             </PrimaryButton>
             <div className="text-center mt-3">
               <TextButton onClick={() => navigate('/reset-password')}>
-                {t('common.forgot_password')}
+                忘记密码？
               </TextButton>
             </div>
           </form>

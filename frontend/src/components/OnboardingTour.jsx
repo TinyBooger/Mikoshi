@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useContext } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { AuthContext } from './AuthProvider';
 import { markOnboardingCompleted } from '../utils/onboarding';
@@ -12,7 +11,6 @@ const TARGET_RETRY_INTERVAL_MS = 250;
 const MAX_TARGET_RETRIES = 40;
 
 const OnboardingTour = ({ isOpen, onClose, startStep = 0, sidebarVisible, setSidebarVisible }) => {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const { userData } = useContext(AuthContext) || {};
   const userId = userData?.id;
@@ -66,15 +64,15 @@ const OnboardingTour = ({ isOpen, onClose, startStep = 0, sidebarVisible, setSid
   const steps = [
     {
       target: '.popular-characters-section .browse-entity-card:first-child', // First character card
-      title: t('onboarding.step2_title'),
-      description: t('onboarding.step2_description'),
+      title: '点击开始聊天',
+      description: '点击任何角色卡片即可查看详情或立即开始对话。就是这么简单！',
       position: 'bottom',
       highlightPadding: 8
     },
     {
       target: '.create-dropdown-area', // Create button in sidebar
-      title: t('onboarding.step3_title'),
-      description: t('onboarding.step3_description'),
+      title: '创建你自己的内容',
+      description: '准备好后，使用侧边栏“创建”发布你自己的角色、场景或自设。',
       position: 'right',
       highlightPadding: 8
     }
@@ -328,7 +326,7 @@ const OnboardingTour = ({ isOpen, onClose, startStep = 0, sidebarVisible, setSid
 
         {/* Content */}
         <div style={{ fontSize: window.innerWidth < 768 ? '0.8rem' : '0.85rem', color: '#6c757d', marginBottom: '8px', fontWeight: 500 }}>
-          {t('onboarding.step_count', { current: currentStep + 1, total: steps.length })}
+          {`第 ${currentStep + 1} 步，共 ${steps.length} 步`}
         </div>
         <h4 style={{ fontSize: window.innerWidth < 768 ? '1.1rem' : '1.25rem', fontWeight: 700, color: '#232323', marginBottom: window.innerWidth < 768 ? '8px' : '12px' }}>
           {currentStepData.title}
@@ -354,7 +352,7 @@ const OnboardingTour = ({ isOpen, onClose, startStep = 0, sidebarVisible, setSid
             onMouseEnter={e => e.currentTarget.style.color = '#232323'}
             onMouseLeave={e => e.currentTarget.style.color = '#6c757d'}
           >
-            {t('onboarding.skip')}
+            跳过引导
           </button>
 
           <div className="d-flex gap-2">
@@ -375,7 +373,7 @@ const OnboardingTour = ({ isOpen, onClose, startStep = 0, sidebarVisible, setSid
                 onMouseEnter={e => e.currentTarget.style.background = '#e9ecef'}
                 onMouseLeave={e => e.currentTarget.style.background = '#f5f6fa'}
               >
-                {t('onboarding.previous')}
+                上一步
               </button>
             )}
             <button
@@ -395,7 +393,7 @@ const OnboardingTour = ({ isOpen, onClose, startStep = 0, sidebarVisible, setSid
               onMouseEnter={e => e.currentTarget.style.background = '#5568d3'}
               onMouseLeave={e => e.currentTarget.style.background = '#667eea'}
             >
-              {currentStep === steps.length - 1 ? t('onboarding.finish') : t('onboarding.next')}
+              {currentStep === steps.length - 1 ? '完成' : '下一步'}
             </button>
           </div>
         </div>

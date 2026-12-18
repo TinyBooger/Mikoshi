@@ -1,6 +1,5 @@
 import React, { useContext, useEffect, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from 'react-i18next';
 import { useNavigate, useLocation, useOutletContext } from 'react-router';
 import { AuthContext } from './AuthProvider.jsx'; // Import the AuthContext
 import { useToast } from './ToastProvider.jsx';
@@ -37,7 +36,6 @@ export default function Sidebar({ isMobile, setSidebarVisible }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { userData, setUserData, refreshUserData, sessionToken, loading } = useContext(AuthContext); // Get user data from context
-  const { i18n } = useTranslation();
   const toast = useToast();
   const isActivePro = Boolean(userData?.pro_active);
   const { totalCount: unhandledReportCount } = useUnhandledProblemReportCount();

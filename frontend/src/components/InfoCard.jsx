@@ -1,5 +1,4 @@
 import React from 'react';
-import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { useContext } from 'react';
 import { AuthContext } from './AuthProvider';
@@ -28,7 +27,6 @@ export default function InfoCard({
   isPlaceholder = false,
   compact = false,
 }) {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const { userData, sessionToken } = useContext(AuthContext);
   // Pick the first non-null entity, prioritizing scene over character
@@ -173,7 +171,7 @@ export default function InfoCard({
                   textDecoration: nameHover ? 'underline' : 'none',
                 }}
               >
-                {isPlaceholder ? <span style={{ color: '#bbb', fontStyle: 'italic' }}>{t('info_card.no_selection', { name: resolvedName })}</span> : resolvedName}
+                {isPlaceholder ? <span style={{ color: '#bbb', fontStyle: 'italic' }}>{`[未选择 ${resolvedName}]`}</span> : resolvedName}
               </div>
               {(resolvedPortrait || resolvedCreatorName || resolvedTagline || resolvedTags.length > 0) && (
                 <button
@@ -312,7 +310,7 @@ export default function InfoCard({
               title={canOpenDetail ? resolvedName : undefined}
               style={{ fontWeight: 700, color: nameHover ? '#5f4f8a' : '#18191a', fontSize: '1.02rem', letterSpacing: '0.2px', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.2, width: '100%', cursor: canOpenDetail ? 'pointer' : 'default', textDecoration: nameHover ? 'underline' : 'none', transition: 'color 0.16s ease, text-decoration-color 0.16s ease' }}
             >
-              {isPlaceholder ? <span style={{ color: '#bbb', fontStyle: 'italic' }}>{t('info_card.no_selection', { name: resolvedName })}</span> : resolvedName}
+              {isPlaceholder ? <span style={{ color: '#bbb', fontStyle: 'italic' }}>{`[未选择 ${resolvedName}]`}</span> : resolvedName}
             </div>
             <div
               className="d-flex align-items-center"
@@ -417,7 +415,7 @@ export default function InfoCard({
                 }}
                 onClick={() => setShowFullTagline(v => !v)}
               >
-                {showFullTagline ? t('info_card.show_less') : t('info_card.show_more')}
+                {showFullTagline ? '显示更少' : '显示更多'}
               </button>
             </>
           ) : (

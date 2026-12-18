@@ -9,7 +9,6 @@ import { GREETING_FIELD_STYLE, DISABLED_FIELD_STYLE } from '../components/formSt
 import { createPortal } from 'react-dom';
 import { AuthContext } from '../components/AuthProvider';
 import PageWrapper from "../components/PageWrapper";
-import { useTranslation } from 'react-i18next';
 import ConfirmModal from '../components/ConfirmModal';
 import UgcPolicyModal from '../components/UgcPolicyModal';
 import { useToast } from '../components/ToastProvider';
@@ -18,7 +17,6 @@ import { getApiErrorMessage } from '../utils/apiErrorUtils';
 import BanNotice from '../components/BanNotice';
 
 export default function EntityFormPage() {
-  const { t } = useTranslation();
   const MAX_GREETING_LENGTH = 200;
   const SPECIAL_IMPROVISING_GREETING = '[IMPROVISE_GREETING]';
   const params = useParams();
@@ -297,7 +295,7 @@ export default function EntityFormPage() {
     } else {
       setLoading(false);
     }
-  }, [mode, id, navigate, sessionToken, entityType, t, userData?.id]);
+  }, [mode, id, navigate, sessionToken, entityType, userData?.id]);
 
   const handleChange = (field, value) => {
     setEntityData(prev => ({ ...prev, [field]: value }));
@@ -885,8 +883,8 @@ export default function EntityFormPage() {
       }
       <ConfirmModal
         show={confirmModal.show}
-        title={t(`confirm.delete_${entityType}.title`)}
-        message={t(`confirm.delete_${entityType}.message`)}
+        title={entityType === 'persona' ? '删除自设' : '删除场景'}
+        message={entityType === 'persona' ? '您确定要删除此自设吗？' : '您确定要删除此场景吗？'}
         onConfirm={handleDeleteConfirmed}
         onCancel={() => setConfirmModal({ show: false })}
       />
