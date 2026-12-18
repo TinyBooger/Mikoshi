@@ -12,6 +12,13 @@ from model_configs import (
 from utils.session import get_current_user, verify_session_token
 from utils.llm_client import stream_chat_completion_with_config
 from utils.asr_utils import ASR_MODEL, ASR_SAMPLE_RATE, DASHSCOPE_API_KEY
+from utils.chat_image_utils import (
+    CHAT_IMAGE_ID_PATTERN,
+    InvalidChatImageError,
+    chat_image_path,
+    normalize_chat_image,
+    save_normalized_chat_image,
+)
 from utils.chat_history_utils import (
     CHAT_OPEN_MESSAGE_LIMIT,
     CHAT_OPEN_MESSAGE_LIMIT_MAX,
@@ -64,6 +71,7 @@ from utils.message_limit import can_send_user_message, increment_user_message_co
 from utils.context_window import (
     DEFAULT_SOFT_TOKEN_LIMIT,
     HISTORY_TOKEN_BUDGET,
+    IMAGE_TOKEN_ESTIMATE_BY_PROVIDER,
     estimate_reply_tokens,
     estimate_request_input_tokens,
     prepare_context_request,
@@ -75,7 +83,7 @@ from utils.credit_usage_ledger import apply_credit_usage_with_wallet, apply_fixe
 from utils.credit_cap import can_consume_credits, get_credit_cap_info, build_credit_cap_reached_payload
 from utils.model_rate_limiter import rate_limiter
 from utils.upstream_bucket import acquire_upstream
-from utils.user_utils import is_chat_banned
+from utils.user_utils import is_chat_banned, is_upload_banned
 from utils.audit_logger import audit_request
 
 logger = logging.getLogger(__name__)
@@ -95,6 +103,59 @@ MAX_IMPORT_MESSAGES = 200_000
 # before they start competing for worker threads and memory on a small host.
 MAX_IMPORT_BYTES = 25 * 1024 * 1024
 _import_slots = threading.BoundedSemaphore(2)
+
+MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+def _strip_client_image_ids(message):
+    if not isinstance(message, dict):
+        return message
+    return {
+        key: value
+        for key, value in message.items()
+        if key not in {"images", "image_urls"}
+    }
+
+
+def _strip_client_images(messages):
+    if not isinstance(messages, list):
+        return messages
+    return [_strip_client_image_ids(message) for message in messages]
+
+
+def _attach_image_ids_to_latest_user(messages, image_ids):
+    if not isinstance(messages, list):
+        return None
+    updated = list(messages)
+    for index in range(len(updated) - 1, -1, -1):
+        message = updated[index]
+        if isinstance(message, dict) and message.get("role") == "user":
+            updated[index] = {**message, "images": list(image_ids)}
+            return updated
+    return None
+
+
+def _images_from_message(message):
+    images = message.get("images", []) if isinstance(message, dict) else []
+    if not isinstance(images, list):
+        raise ValueError("Message image IDs must be a list")
+    return images
+
+
+def _deduplicate_image_ids(image_ids):
+    return list(dict.fromkeys(image_ids))
+
+
+def _validate_owned_chat_image_ids(image_ids, user_id, *, required_image_ids=()):
+    if not isinstance(image_ids, list):
+        raise ValueError("Image IDs must be a list")
+    for image_id in image_ids:
+        if not isinstance(image_id, str) or not CHAT_IMAGE_ID_PATTERN.fullmatch(image_id):
+            raise ValueError("Invalid image ID")
+        image_path = chat_image_path(image_id, user_id)
+        if image_id in required_image_ids and not os.path.isfile(image_path):
+            raise ValueError("Uploaded image is not available")
+    return list(image_ids)
 
 # DashScope flags input/output blocked by its content audit with this code (native
 # API spells it `DataInspectionFailed`). The raw provider text is opaque to users,
@@ -868,6 +929,107 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
     if not messages or not isinstance(messages, list):
         return JSONResponse(content={"error": "Invalid or missing messages"}, status_code=400)
 
+    raw_image_ids = data.get("image_ids", [])
+    if not isinstance(raw_image_ids, list):
+        return JSONResponse(
+            content={"error": "INVALID_IMAGE_IDS", "message": "Image IDs must be a list."},
+            status_code=400,
+        )
+
+    is_stored_fork = (
+        history_mode == "stored_branch"
+        and isinstance(fork_from_message_id, str)
+        and bool(fork_from_message_id.strip())
+    )
+    if history_mode == "stored_branch":
+        image_target = fork_message if is_stored_fork else turn_message
+    else:
+        image_target = next(
+            (
+                message
+                for message in reversed(messages)
+                if isinstance(message, dict) and message.get("role") == "user"
+            ),
+            None,
+        )
+    try:
+        target_image_ids = _images_from_message(image_target)
+        requested_image_ids = _deduplicate_image_ids([*raw_image_ids, *target_image_ids])
+    except (TypeError, ValueError):
+        return JSONResponse(
+            content={"error": "INVALID_IMAGE_IDS", "message": "One or more image IDs are invalid."},
+            status_code=400,
+        )
+
+    image_tokens_per_image = 0
+    image_ids = []
+    if requested_image_ids:
+        if not model_config_entry or not model_config_entry.support_vision:
+            return JSONResponse(
+                content={
+                    "error": "VISION_NOT_SUPPORTED",
+                    "message": "The selected model does not support image input.",
+                },
+                status_code=400,
+            )
+        try:
+            image_ids = await asyncio.to_thread(
+                _validate_owned_chat_image_ids,
+                requested_image_ids,
+                user_id,
+                required_image_ids=raw_image_ids,
+            )
+        except ValueError:
+            return JSONResponse(
+                content={
+                    "error": "INVALID_IMAGE_IDS",
+                    "message": "One or more images are invalid or unavailable to this account.",
+                },
+                status_code=400,
+            )
+        image_tokens_per_image = IMAGE_TOKEN_ESTIMATE_BY_PROVIDER.get(
+            model_config_entry.provider,
+            0,
+        )
+
+    messages = _strip_client_images(messages)
+    context_messages = _strip_client_images(context_messages)
+    full_messages = _strip_client_images(full_messages)
+    turn_message = _strip_client_image_ids(turn_message)
+    fork_message = _strip_client_image_ids(fork_message)
+    if image_ids:
+        if history_mode == "stored_branch":
+            target_message = fork_message if is_stored_fork else turn_message
+            if not isinstance(target_message, dict) or target_message.get("role") != "user":
+                return JSONResponse(
+                    content={
+                        "error": "INVALID_IMAGE_TARGET",
+                        "message": "Images must be attached to a user message.",
+                    },
+                    status_code=400,
+                )
+            target_message["images"] = image_ids
+        else:
+            messages = _attach_image_ids_to_latest_user(messages, image_ids)
+            if messages is None:
+                return JSONResponse(
+                    content={
+                        "error": "INVALID_IMAGE_TARGET",
+                        "message": "Images must be attached to a user message.",
+                    },
+                    status_code=400,
+                )
+            if isinstance(full_messages, list) and full_messages:
+                full_messages = _attach_image_ids_to_latest_user(full_messages, image_ids)
+                if full_messages is None:
+                    return JSONResponse(
+                        content={
+                            "error": "INVALID_IMAGE_TARGET",
+                            "message": "Images must be attached to a user message.",
+                        },
+                        status_code=400,
+                    )
+
     if not isinstance(full_messages, list) or not full_messages:
         full_messages = messages
 
@@ -995,6 +1157,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                 branch_id=branch_id,
                 system_messages=system_messages,
                 token_budget=history_token_budget,
+                image_tokens_per_image=image_tokens_per_image,
                 turn_message=turn_message,
                 fork_from_message_id=fork_from_message_id,
                 fork_message=fork_message,
@@ -1021,6 +1184,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             prepare_context_request,
             messages,
             soft_token_limit=context_window_soft_limit,
+            image_tokens_per_image=image_tokens_per_image,
         )
     except ContextStageTimeout:
         logger.error(
@@ -1065,7 +1229,10 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
     # prompt-only time marker. If it is too large, trim only older conversation
     # messages; system messages and the persisted transcript stay untouched.
     if provider_input_cap is not None and model_config_entry is not None:
-        guard_input = estimate_request_input_tokens(prepared_messages)
+        guard_input = estimate_request_input_tokens(
+            prepared_messages,
+            image_tokens_per_image,
+        )
         if guard_input > provider_input_cap:
             logger.warning(
                 "⚠️ Context guard trimming | user=%s | chat=%s | model=%s | guard_input=%d | input_cap=%d | prepared_messages=%d",
@@ -1082,6 +1249,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                     prepared_messages,
                     target_token_limit=provider_input_cap,
                     context_info=context_window_info,
+                    image_tokens_per_image=image_tokens_per_image,
                 )
             except ContextStageTimeout:
                 logger.error(
@@ -1118,7 +1286,10 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                     provider_input_cap,
                 )
 
-            guard_input = estimate_request_input_tokens(prepared_messages)
+            guard_input = estimate_request_input_tokens(
+                prepared_messages,
+                image_tokens_per_image,
+            )
             if guard_input > provider_input_cap:
                 logger.warning(
                     "Context overflow refused | user=%s | chat=%s | model=%s | guard_input=%d | input_cap=%d | after request-only trimming",
@@ -1305,7 +1476,10 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
         # Temporary prompt diagnostics. Logged at the last possible point, after
         # the history rebuild, trimming, omission notice and input-cap guard, so
         # this is exactly what the provider receives.
-        est_tokens = estimate_request_input_tokens(prepared_messages)
+        est_tokens = estimate_request_input_tokens(
+            prepared_messages,
+            image_tokens_per_image,
+        )
         logger.warning(
             "PROMPT model=%s msgs=%d est_tokens=%d",
             chat_config["model"],
@@ -1330,6 +1504,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
                 top_p=chat_config["top_p"],
                 presence_penalty=chat_config["presence_penalty"],
                 frequency_penalty=chat_config["frequency_penalty"],
+                image_owner_id=user_id,
             ):
                 event_type = (stream_event or {}).get("type")
                 if event_type == "usage":
@@ -1555,6 +1730,48 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             "Cache-Control": "no-cache",
         },
     )
+
+
+@router.post("/api/chat/images")
+def upload_chat_image(
+    image: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    if is_upload_banned(current_user):
+        raise HTTPException(status_code=403, detail="UPLOAD_BANNED")
+
+    try:
+        image.file.seek(0, os.SEEK_END)
+        size = image.file.tell()
+        image.file.seek(0)
+        if size > MAX_CHAT_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Image too large.")
+        image_bytes = image.file.read(MAX_CHAT_IMAGE_BYTES + 1)
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail="Unable to read the uploaded image.") from exc
+    finally:
+        image.file.close()
+
+    if len(image_bytes) > MAX_CHAT_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image too large.")
+
+    try:
+        normalized_image = normalize_chat_image(image_bytes)
+    except InvalidChatImageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        image_id = save_normalized_chat_image(normalized_image, current_user.id)
+    except OSError as exc:
+        logger.exception("Unable to save uploaded chat image")
+        raise HTTPException(status_code=500, detail="Unable to save the uploaded image.") from exc
+
+    return {
+        "image_id": image_id,
+        "image_url": (
+            f"/static/images/chat_uploads/{current_user.id}/{image_id}.jpg"
+        ),
+    }
 
 
 @router.post("/api/chat/import")

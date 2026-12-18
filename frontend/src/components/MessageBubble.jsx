@@ -3,6 +3,7 @@ import defaultPic from '../assets/images/default-picture.png';
 import defaultAvatar from '../assets/images/default-avatar.png';
 import { formatExactMessageTimestamp, formatMessageClock } from '../utils/chatTimestamps';
 import { useChatRuntimeMessage } from '../hooks/useChatRuntimeState';
+import ImagePreview from './ImagePreview';
 
 const getMessageActionButtonStyle = (disabled, palette) => ({
   border: 'none',
@@ -168,7 +169,13 @@ const MessageBubble = React.memo(function MessageBubble({
   //   bot messages : copy → pin
   const showEditingControls = m.role === 'user' && isEditing;
   const busyDisabled = isAnyMessageEditing || sending;
-  const messageHasText = typeof m.content === 'string' && !!m.content.trim();
+  const messageHasImages = m.role === 'user'
+    && Array.isArray(m.image_urls)
+    && m.image_urls.length > 0;
+  const messageHasText = (
+    (typeof m.content === 'string' && !!m.content.trim())
+    || messageHasImages
+  );
   const belowBubbleActions = (() => {
     if (m.role !== 'user' && m.role !== 'assistant') return [];
     const actions = [];
@@ -359,7 +366,35 @@ const MessageBubble = React.memo(function MessageBubble({
                   <span>思考中...</span>
                 </div>
               ) : (
-                <div>{renderMessageContent(m.content, m.role)}</div>
+                <div>
+                  {messageHasImages && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        marginBottom: messageHasText && m.content?.trim() ? 8 : 0,
+                      }}
+                    >
+                      {m.image_urls.map((imageUrl, index) => {
+                        const resolvedUrl = typeof imageUrl === 'string' && imageUrl.startsWith('http')
+                          ? imageUrl
+                          : `${String(window.API_BASE_URL || '').replace(/\/$/, '')}/${String(imageUrl || '').replace(/^\//, '')}`;
+                        return (
+                          <ImagePreview
+                            key={`${m.message_id || 'image'}-${index}`}
+                            src={resolvedUrl}
+                            alt={`消息图片 ${index + 1}`}
+                            className="chat-message-image-preview"
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                  {typeof m.content === 'string' && m.content.trim() && (
+                    <div>{renderMessageContent(m.content, m.role)}</div>
+                  )}
+                </div>
               )}
             </div>
             {selectionMode && (

@@ -113,6 +113,28 @@
     "cancel": "Cancel",
     "start_chat": "Start Chat"
   },
+  "chat_composer": {
+    "add_image": "Add image",
+    "image_previews": "Selected images",
+    "image_preview_alt": "Preview of {{name}}",
+    "remove_image": "Remove {{name}}",
+    "image_uploading": "Uploading…",
+    "image_uploaded": "Uploaded",
+    "image_failed": "Upload failed",
+    "image_upload_failed": "Image upload failed",
+    "image_upload_missing_id": "The upload response did not contain an image ID.",
+    "image_unsupported_type": "Choose a JPEG, PNG, GIF, WebP, BMP, or TIFF image.",
+    "image_too_large": "Images must be 10 MB or smaller.",
+    "wait_for_image_upload": "Wait for image uploads to finish before sending.",
+    "remove_failed_images": "Remove failed images before sending."
+  },
+  "image_preview": {
+    "view": "View larger image: {{alt}}",
+    "view_hint": "Click to view larger image",
+    "dialog_label": "Image preview",
+    "close": "Close image preview",
+    "default_alt": "Image"
+  },
   "chat_init_modal": {
     "title": "Initialize Chat",
     "loading": "Loading...",

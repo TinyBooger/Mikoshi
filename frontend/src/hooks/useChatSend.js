@@ -74,6 +74,8 @@ export function useChatSend({
 
   const sendChatTurn = async ({
     nextMessages,
+    imageIds = [],
+    imageUrls = [],
     chatId = selectedChatRef.current?.chat_id || pendingChatIdRef.current,
     forkFromMessageId = null,
     sourceBranchId = selectedChatRef.current?.active_branch_id || null,
@@ -86,7 +88,7 @@ export function useChatSend({
     sceneOverride = selectedScene,
     personaOverride = selectedPersona,
   }) => {
-    if (!characterOverride) return;
+    if (!characterOverride) return false;
     const selectedChat = selectedChatRef.current;
 
     const pendingDraftKey = clearDraftOnComplete
@@ -157,6 +159,8 @@ export function useChatSend({
     abortControllerRef.current = controller;
     // Text received so far; kept in the chat if the user stops mid-reply.
     let accumulatedReply = '';
+    let streamConfirmed = false;
+    let streamFailed = false;
     chatState.set('messages', ensureMessageIds([...nextMessages, { role: 'assistant', content: '', message_id: assistantMessageId, is_pinned: false, created_at: assistantCreatedAt }]));
 
     try {
@@ -179,6 +183,7 @@ export function useChatSend({
           ...(usesStoredHistory ? { history_mode: 'stored_branch' } : {}),
           ...(turnMessage ? { turn_message: turnMessage } : {}),
           ...(forkMessage ? { fork_message: forkMessage } : {}),
+          ...(imageIds.length ? { image_ids: imageIds } : {}),
           chat_config: advancedChatConfig,
           // Minutes east of UTC so the backend can stamp the user's local
           // wall clock on the request copy (prompt-only, never stored).
@@ -209,8 +214,6 @@ export function useChatSend({
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let pendingEventBuffer = '';
-      let streamConfirmed = false;
-      let streamFailed = false;
 
       const processEventPayload = (rawPayload) => {
         // Ignore any event from a superseded request. A new turn has been
@@ -279,6 +282,8 @@ export function useChatSend({
           }
           if (data.chat_metadata && typeof syncChatEntryAfterTurn === 'function') {
             if (data.chat_metadata.turn_saved === false) {
+              streamConfirmed = false;
+              streamFailed = true;
               toast.show('对话已在其他请求中更新；本次回复未保存，请重新加载对话。', { type: 'warning' });
               refreshUserData?.({ silent: true });
             } else {
@@ -335,7 +340,7 @@ export function useChatSend({
     } catch (err) {
       // A superseded request must not show errors or restore stale messages.
       if (requestGenerationId !== chatGenerationIdRef.current) {
-        return;
+        return false;
       }
       if (err.name === 'AbortError') {
         // The user stopped this turn, so it is a normal outcome: keep the text
@@ -350,11 +355,12 @@ export function useChatSend({
         if (clearDraftOnComplete) {
           removeChatDraft(pendingDraftKey);
         }
-        return;
+        return false;
       }
       toast.show(err.message || errorMessage, { type: 'error' });
       chatState.set('messages', ensureMessageIds(restoreMessagesOnError));
       restoreSentDraft();
+      return false;
     } finally {
       // Only the latest request may clear sending/streaming state.
       if (requestGenerationId === chatGenerationIdRef.current) {
@@ -363,22 +369,43 @@ export function useChatSend({
         abortControllerRef.current = null;
       }
     }
+    return streamConfirmed && !streamFailed;
   };
 
-  const handleSend = async (event) => {
+  const handleSend = async (event, imageIds = [], imageUrls = []) => {
     event.preventDefault();
     if (isCreditLocked(creditLimits)) {
       toast.show('已达到点数上限，暂时无法继续对话。', { type: 'warning' });
-      return;
+      return false;
     }
     const input = inputRef.current;
     const currentMessages = chatState.get('messages');
-    if (chatState.get('sendStatus').sending || !input.trim() || !selectedCharacter) return;
+    const normalizedImageIds = Array.isArray(imageIds)
+      ? imageIds.filter((imageId) => typeof imageId === 'string' && imageId.trim())
+      : [];
+    const normalizedImageUrls = Array.isArray(imageUrls)
+      ? imageUrls.filter((imageUrl) => typeof imageUrl === 'string' && imageUrl.trim())
+      : [];
+    if (
+      chatState.get('sendStatus').sending
+      || (!input.trim() && !normalizedImageIds.length)
+      || !selectedCharacter
+    ) return false;
     saveChatDraft(draftStorageKey, input);
-    const updatedMessages = ensureMessageIds([...currentMessages, { role: 'user', content: input.trim(), message_id: generateMessageId(), is_pinned: false, created_at: createLocalMessageTimestamp() }]);
+    const updatedMessages = ensureMessageIds([...currentMessages, {
+      role: 'user',
+      content: input.trim(),
+      message_id: generateMessageId(),
+      is_pinned: false,
+      created_at: createLocalMessageTimestamp(),
+      ...(normalizedImageIds.length ? { images: normalizedImageIds } : {}),
+      ...(normalizedImageUrls.length ? { image_urls: normalizedImageUrls } : {}),
+    }]);
     chatState.set('messages', updatedMessages);
-    await sendChatTurn({
+    return sendChatTurn({
       nextMessages: updatedMessages,
+      imageIds: normalizedImageIds,
+      imageUrls: normalizedImageUrls,
       sourceBranchId: selectedChatRef.current?.active_branch_id || null,
       restoreMessagesOnError: currentMessages,
       clearDraftOnComplete: true,

@@ -98,6 +98,28 @@
     "cancel": "取消",
     "start_chat": "开始对话"
   },
+  "chat_composer": {
+    "add_image": "添加图片",
+    "image_previews": "已选择的图片",
+    "image_preview_alt": "{{name}}的预览",
+    "remove_image": "移除{{name}}",
+    "image_uploading": "正在上传…",
+    "image_uploaded": "上传完成",
+    "image_failed": "上传失败",
+    "image_upload_failed": "图片上传失败",
+    "image_upload_missing_id": "上传响应中缺少图片编号。",
+    "image_unsupported_type": "请选择 JPEG、PNG、GIF、WebP、BMP 或 TIFF 图片。",
+    "image_too_large": "图片不能超过 10 MB。",
+    "wait_for_image_upload": "请等待图片上传完成后再发送。",
+    "remove_failed_images": "请移除上传失败的图片后再发送。"
+  },
+  "image_preview": {
+    "view": "查看大图：{{alt}}",
+    "view_hint": "点击查看大图",
+    "dialog_label": "图片预览",
+    "close": "关闭图片预览",
+    "default_alt": "图片"
+  },
   "chat_init_modal": {
     "title": "初始化对话",
     "loading": "加载中...",

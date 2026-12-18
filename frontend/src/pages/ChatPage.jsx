@@ -492,7 +492,10 @@ export default function ChatPage() {
   const sendChatTurn = useCallback((options) => sendChatTurnRef.current(options), []);
   const handleSendRef = useRef(handleSendImplementation);
   handleSendRef.current = handleSendImplementation;
-  const handleSendMessage = useCallback((event) => handleSendRef.current(event), []);
+  const handleSendMessage = useCallback(
+    (event, imageIds, imageUrls) => handleSendRef.current(event, imageIds, imageUrls),
+    [],
+  );
 
   abortChatTurnRef.current = abortChatTurnImplementation;
   // Aborting the fetch closes the stream, which is what makes the server stop
@@ -679,7 +682,10 @@ export default function ChatPage() {
   // share card uses too — see `components/MarkdownMessage.jsx`. Keeping the
   // `(text, role)` signature means the memoized `MessageBubble` prop is passed
   // exactly as before.
-  const renderMessageContent = useCallback((text, role) => <MarkdownMessage content={text} role={role} />, []);
+  const renderMessageContent = useCallback(
+    (text, role) => <MarkdownMessage content={text} role={role} enableImagePreview />,
+    [],
+  );
   const handleShareSelection = useCallback((selectedMessages) => {
     setSelectedMessagesForShare(selectedMessages);
     setShowShareScreenshot(true);

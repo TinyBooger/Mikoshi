@@ -15,7 +15,6 @@ backend/logs/
 frontend/public/wallpapers/*
 frontend/Mikoshi.env
 backend/migrations/*
-!backend/migrations/add_problem_report_user_note.sql
 
 backend/tests/
 tests/

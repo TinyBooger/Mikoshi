@@ -16,6 +16,7 @@
  *  - generationParams  → optional per-model override of the provider default;
  *                        only needed when one model in a provider family
  *                        differs (mirrors ModelConfig.generation_params)
+ *  - supportVision     → model accepts image input (mirrors support_vision)
  */
 
 const MODEL_CONFIGS = [
@@ -26,11 +27,11 @@ const MODEL_CONFIGS = [
   { id: "deepseek-v4-pro",    maxOutputTokens: 384_000, contextLength: 1_000_000, multiplier: 5.6, description: "推理能力强，适合复杂角色", provider: "deepseek" },
   // DeepSeek fixes top_p at 1.0 in non-thinking mode and ignores the value
   // passed; this app always disables thinking. v4-pro honours it there.
-  { id: "deepseek-v4-flash",  maxOutputTokens: 384_000, contextLength: 1_000_000, multiplier: 1.9, provider: "deepseek", generationParams: ["temperature", "max_tokens"] },
+  { id: "deepseek-v4-flash",  maxOutputTokens: 384_000, contextLength: 1_000_000, multiplier: 1.9, provider: "deepseek", generationParams: ["temperature", "max_tokens"], supportVision: true },
 
   // Qwen
-  { id: "qwen3.7-plus",        maxOutputTokens: 64_000, contextLength: 1_000_000, multiplier: 2.5, description: "表现全面", provider: "dashscope" },
-  { id: "qwen3.7-flash",       maxOutputTokens: 128_000, contextLength: 1_000_000, maxInputTokens: 32_000, multiplier: 0.25, description: "便宜", provider: "dashscope" },
+  { id: "qwen3.7-plus",        maxOutputTokens: 64_000, contextLength: 1_000_000, multiplier: 2.5, description: "表现全面", provider: "dashscope", supportVision: true },
+  { id: "qwen3.7-flash",       maxOutputTokens: 128_000, contextLength: 1_000_000, maxInputTokens: 32_000, multiplier: 0.25, description: "便宜", provider: "dashscope", supportVision: true },
 
 ];
 

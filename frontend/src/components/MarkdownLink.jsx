@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router';
+import MarkdownImage from './MarkdownImage';
 
 /**
  * Classify a markdown link target.
@@ -27,6 +28,11 @@ const getLinkTarget = (href) => {
   }
 };
 
+const containsMarkdownImage = (children) => React.Children.toArray(children).some((child) => (
+  React.isValidElement(child)
+  && (child.type === MarkdownImage || containsMarkdownImage(child.props.children))
+));
+
 /**
  * Rendered in place of `<a>` for markdown links.
  *
@@ -35,6 +41,14 @@ const getLinkTarget = (href) => {
  * through the router so they don't trigger a full page reload.
  */
 const MarkdownLink = ({ href = '', children, node, ...props }) => {
+  // In chat, an image wrapped in a link is rendered as the preview trigger
+  // itself: nesting a button inside an anchor is invalid and the image click
+  // should open the lightbox rather than navigating away. Other formatting
+  // inside the link (for example emphasis around the image) is kept as-is.
+  if (containsMarkdownImage(children)) {
+    return <>{children}</>;
+  }
+
   const target = getLinkTarget(href);
 
   if (target === 'internal') {

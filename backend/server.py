@@ -72,9 +72,12 @@ app.add_middleware(ErrorLoggingMiddleware)
 app.add_middleware(
     RequestSizeLimitMiddleware,
     max_size=10 * 1024 * 1024,  # 10MB limit
-    # Chat import uploads a JSONL file of up to 25 MiB, so the multipart body
-    # needs headroom above that. The route itself enforces the file limit.
-    path_overrides={"/api/chat/import": 32 * 1024 * 1024},
+    # Chat uploads use path-specific ceilings for JSONL import and image
+    # multipart framing; each route also enforces its own file-size limit.
+    path_overrides={
+        "/api/chat/import": 32 * 1024 * 1024,
+        "/api/chat/images": 12 * 1024 * 1024,
+    },
 )
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(

@@ -224,6 +224,7 @@ class ChatHistoryMessage(Base):
     message_id = Column(String, nullable=True)
     role = Column(String(20), nullable=False)
     content = Column(Text, nullable=False)
+    images = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
     usage = Column(JSONB, nullable=True)
     is_pinned = Column(Boolean, default=False, nullable=False)
     created_seq = Column(BigInteger, nullable=False)

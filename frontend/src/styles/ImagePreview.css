@@ -1,0 +1,160 @@
+/* Clickable image previews inside chat messages. The thumbnail is capped to a
+   small box while keeping the image's own ratio; the lightbox below shows the
+   full image, only shrinking it to fit the viewport. */
+
+.image-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 0;
+  vertical-align: middle;
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.image-preview:focus-visible {
+  outline: 2px solid #0066cc;
+  outline-offset: 2px;
+}
+
+.image-preview .image-preview-thumb {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 160px;
+  object-fit: contain;
+  border-radius: 8px;
+  transition: filter 0.15s ease;
+}
+
+.image-preview:hover .image-preview-thumb {
+  filter: brightness(0.94);
+}
+
+@media (max-width: 575.98px) {
+  .image-preview .image-preview-thumb {
+    max-height: 120px;
+  }
+}
+
+/* Images attached to a message (as opposed to images embedded in markdown). */
+.chat-message-image-preview,
+.chat-message-image-preview .image-preview-thumb {
+  border-radius: 10px;
+}
+
+.chat-message-image-preview .image-preview-thumb {
+  border: 1px solid rgba(127, 127, 127, 0.18);
+  box-sizing: border-box;
+}
+
+.chat-markdown-image-preview,
+.chat-markdown-image-preview .image-preview-thumb {
+  border-radius: 4px;
+}
+
+/* --------------------------------------------------------------------------
+ * Full-image lightbox
+ * ------------------------------------------------------------------------ */
+
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 24px;
+  background: rgba(12, 12, 16, 0.86);
+  cursor: zoom-out;
+  animation: image-lightbox-fade-in 0.16s ease-out;
+}
+
+.image-lightbox-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.image-lightbox-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  cursor: default;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.image-lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.image-lightbox-close:hover {
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.image-lightbox-close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+@keyframes image-lightbox-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .image-lightbox {
+    padding: 12px;
+  }
+
+  .image-lightbox-close {
+    top: max(12px, env(safe-area-inset-top, 0px));
+    right: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-lightbox {
+    animation: none;
+  }
+}

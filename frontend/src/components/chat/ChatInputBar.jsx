@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import ContextWindowIndicator from '../ContextWindowIndicator';
+import ImagePreview from '../ImagePreview';
 import { CreditLockedBanner, BanBanner } from '../ChatBanners';
 import { isCreditLocked } from '../../utils/creditCheck';
 import {
@@ -16,7 +18,18 @@ import { useVoiceInput } from '../../hooks/useVoiceInput';
 import { useChatRuntimeValue } from '../../hooks/useChatRuntimeState';
 import { useContextWindowUsage } from '../../hooks/useContextWindowUsage';
 import { loadChatDraft, saveChatDraft } from '../../utils/chatDraftStorage';
+import { fetchJson } from '../../lib/apiClient';
 import './ChatInputBar.css';
+
+const MAX_CHAT_IMAGE_FILE_BYTES = 10 * 1024 * 1024;
+const SUPPORTED_CHAT_IMAGE_MIME_TYPES = new Set([
+  'image/bmp',
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/tiff',
+  'image/webp',
+]);
 
 // Bars the recording waveform shows: the most recent samples, one per bar. The
 // sheet sizes the slot from this count (`.chat-composer-wave` in ChatInputBar.css).
@@ -58,8 +71,8 @@ function ChatContextUsageIndicator({ chatState, advancedChatConfig }) {
 
 /**
  * Bottom composer area of the chat: ban / credit-lock banners, the context
- * window indicator, the auto-resizing textarea with the voice + send buttons
- * overlaid on it, and the AI disclaimer line.
+ * window indicator, the auto-resizing textarea with image, voice, and send
+ * actions, and the AI disclaimer line.
  *
  * `ChatPage` only supplies the current chat context and send action; draft
  * editing stays local so keystrokes do not render the page or message list.
@@ -85,11 +98,16 @@ const ChatInputBar = React.memo(function ChatInputBar({
   inputSetterRef,
   onAbort,
 }) {
+  const { t } = useTranslation();
   const { isStreaming, sending } = useChatRuntimeValue(chatState, 'sendStatus');
   const [input, setInputState] = useState('');
+  const [imageAttachments, setImageAttachments] = useState([]);
   const localInputRef = useRef(input);
   const activeDraftKeyRef = useRef(null);
   const textareaRef = useRef(null);
+  const imageInputRef = useRef(null);
+  const imagePreviewUrlsRef = useRef(new Set());
+  const imageUploadControllersRef = useRef(new Set());
   const setInput = useCallback((nextInput) => {
     const nextValue = typeof nextInput === 'function' ? nextInput(localInputRef.current) : nextInput;
     const value = typeof nextValue === 'string' ? nextValue : '';
@@ -169,11 +187,31 @@ const ChatInputBar = React.memo(function ChatInputBar({
     if (activeDraftKeyRef.current !== draftStorageKey) {
       activeDraftKeyRef.current = draftStorageKey;
       setInput(loadChatDraft(draftStorageKey, draftFallbackKey));
+      setImageAttachments([]);
       return;
     }
 
     saveChatDraft(draftStorageKey, input);
   }, [draftStorageKey, draftFallbackKey, input, setInput]);
+
+  useEffect(() => {
+    const activePreviewUrls = new Set(imageAttachments.map((attachment) => attachment.previewUrl));
+    for (const previewUrl of imagePreviewUrlsRef.current) {
+      if (!activePreviewUrls.has(previewUrl)) {
+        URL.revokeObjectURL(previewUrl);
+        imagePreviewUrlsRef.current.delete(previewUrl);
+      }
+    }
+  }, [imageAttachments]);
+
+  useEffect(() => () => {
+    for (const previewUrl of imagePreviewUrlsRef.current) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    for (const controller of imageUploadControllersRef.current) {
+      controller.abort();
+    }
+  }, []);
 
   useEffect(() => {
     inputSetterRef.current = setInput;
@@ -201,8 +239,88 @@ const ChatInputBar = React.memo(function ChatInputBar({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (imageAttachments.some((attachment) => attachment.status === 'uploading')) {
+      toast.show(t('chat_composer.wait_for_image_upload'), { type: 'warning' });
+      return;
+    }
+    if (imageAttachments.some((attachment) => attachment.status === 'failed')) {
+      toast.show(t('chat_composer.remove_failed_images'), { type: 'warning' });
+      return;
+    }
     await stopVoiceInput();
-    await onSend(event);
+    const imageIds = imageAttachments
+      .filter((attachment) => attachment.status === 'uploaded')
+      .map((attachment) => attachment.imageId);
+    const imageUrls = imageAttachments
+      .filter((attachment) => attachment.status === 'uploaded')
+      .map((attachment) => attachment.imageUrl);
+    const sent = await onSend(event, imageIds, imageUrls);
+    if (sent) {
+      setImageAttachments((previous) => previous.filter(
+        (attachment) => !imageIds.includes(attachment.imageId),
+      ));
+    }
+  };
+
+  const handleImageFilesSelected = async (event) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+
+    for (const file of files) {
+      if (!SUPPORTED_CHAT_IMAGE_MIME_TYPES.has(file.type)) {
+        toast.show(t('chat_composer.image_unsupported_type'), { type: 'error' });
+        continue;
+      }
+      if (file.size > MAX_CHAT_IMAGE_FILE_BYTES) {
+        toast.show(t('chat_composer.image_too_large'), { type: 'error' });
+        continue;
+      }
+
+      const attachment = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        name: file.name,
+        previewUrl: URL.createObjectURL(file),
+        status: 'uploading',
+        imageId: null,
+        imageUrl: null,
+      };
+      imagePreviewUrlsRef.current.add(attachment.previewUrl);
+      setImageAttachments((previous) => [...previous, attachment]);
+
+      const controller = new AbortController();
+      imageUploadControllersRef.current.add(controller);
+      try {
+        const formData = new FormData();
+        formData.append('image', file);
+        const result = await fetchJson('/api/chat/images', {
+          token: sessionToken,
+          signal: controller.signal,
+          method: 'POST',
+          body: formData,
+        });
+        if (typeof result?.image_id !== 'string' || !result.image_id.trim()) {
+          throw new Error(t('chat_composer.image_upload_missing_id'));
+        }
+        setImageAttachments((previous) => previous.map((item) => (
+          item.id === attachment.id
+            ? { ...item, status: 'uploaded', imageId: result.image_id, imageUrl: result.image_url }
+            : item
+        )));
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setImageAttachments((previous) => previous.map((item) => (
+            item.id === attachment.id ? { ...item, status: 'failed' } : item
+          )));
+          toast.show(`${t('chat_composer.image_upload_failed')}: ${error.message}`, { type: 'error' });
+        }
+      } finally {
+        imageUploadControllersRef.current.delete(controller);
+      }
+    }
+  };
+
+  const removeImageAttachment = (attachmentId) => {
+    setImageAttachments((previous) => previous.filter((item) => item.id !== attachmentId));
   };
 
   const handleKeyDown = (event) => {
@@ -255,6 +373,40 @@ const ChatInputBar = React.memo(function ChatInputBar({
             className={`chat-composer${isMultiline ? ' chat-composer--multiline' : ''}`}
             style={{ flex: 1, minWidth: 0 }}
           >
+            {imageAttachments.length > 0 && (
+              <div
+                className="chat-composer-image-previews"
+                role="list"
+                aria-label={t('chat_composer.image_previews')}
+                aria-live="polite"
+              >
+                {imageAttachments.map((attachment) => (
+                  <div
+                    className="chat-composer-image-preview"
+                    key={attachment.id}
+                    role="listitem"
+                    title={attachment.name}
+                  >
+                    <ImagePreview
+                      src={attachment.previewUrl}
+                      alt={t('chat_composer.image_preview_alt', { name: attachment.name })}
+                    />
+                    <span className={`chat-composer-image-status chat-composer-image-status--${attachment.status}`}>
+                      {t(`chat_composer.image_${attachment.status}`)}
+                    </span>
+                    <button
+                      type="button"
+                      className="chat-composer-image-remove"
+                      onClick={() => removeImageAttachment(attachment.id)}
+                      disabled={attachment.status === 'uploading'}
+                      aria-label={t('chat_composer.remove_image', { name: attachment.name })}
+                    >
+                      <i className="bi bi-x" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <textarea
               ref={textareaRef}
               className="chat-composer-input"
@@ -291,6 +443,25 @@ const ChatInputBar = React.memo(function ChatInputBar({
                 isTranscribing={isTranscribing}
                 disabled={isTranscribing || creditLocked}
                 onClick={handleVoiceToggle}
+              />
+              <button
+                type="button"
+                className="chat-composer-image-button"
+                onClick={() => imageInputRef.current?.click()}
+                disabled={sending || creditLocked}
+                title={t('chat_composer.add_image')}
+                aria-label={t('chat_composer.add_image')}
+              >
+                <i className="bi bi-image" aria-hidden="true"></i>
+              </button>
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/bmp,image/gif,image/jpeg,image/png,image/tiff,image/webp"
+                multiple
+                onChange={handleImageFilesSelected}
+                aria-label={t('chat_composer.add_image')}
+                hidden
               />
               <ChatSendButton
                 isStreaming={isStreaming}

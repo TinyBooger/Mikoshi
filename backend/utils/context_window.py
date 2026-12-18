@@ -24,6 +24,10 @@ HISTORY_TOKEN_BUDGET = 8_191
 # tens of thousands of very short messages from being materialized (and then
 # parsed) just to be thrown away.
 HISTORY_CONTEXT_MESSAGE_WINDOW = 1_000
+IMAGE_TOKEN_ESTIMATE_BY_PROVIDER = {
+    "deepseek": 1_024,
+    "dashscope": 2_600,
+}
 
 
 def _normalize_text(value: str) -> str:
@@ -65,12 +69,20 @@ def _sanitize_messages(messages: List[dict]) -> List[dict]:
             continue
         role = str(msg.get("role", "")).strip().lower()
         content = _normalize_message_content(msg.get("content"))
-        if not role or not content:
+        images = msg.get("images")
+        if not role or (not content and not (isinstance(images, list) and images)):
             continue
         normalized = {"role": role, "content": content}
         message_id = msg.get("message_id")
         if isinstance(message_id, str) and message_id.strip():
             normalized["message_id"] = message_id.strip()
+
+        if role == "user" and isinstance(images, list):
+            normalized["images"] = [
+                image_id.strip()
+                for image_id in images
+                if isinstance(image_id, str) and image_id.strip()
+            ]
 
         if bool(msg.get("is_pinned")):
             normalized["is_pinned"] = True
@@ -99,6 +111,7 @@ def select_recent_messages(
     messages: List[dict],
     *,
     token_budget: int,
+    image_tokens_per_image: int = 0,
 ) -> tuple[List[dict], int]:
     """Keep the newest whole turns of a prompt that fit ``token_budget``.
 
@@ -124,15 +137,35 @@ def select_recent_messages(
     conversation = [message for message in messages if message.get("role") != "system"]
 
     room = budget - system_tokens(system_messages)
+    latest_user_index = next(
+        (
+            index
+            for index in range(len(conversation) - 1, -1, -1)
+            if conversation[index].get("role") == "user"
+        ),
+        None,
+    )
+
+    def message_cost(index: int, message: dict) -> int:
+        images = message.get("images")
+        image_count = len(images) if (
+            index == latest_user_index
+            and message.get("role") == "user"
+            and isinstance(images, list)
+        ) else 0
+        return (
+            _estimate_tokens(message["content"])
+            + image_count * max(0, int(image_tokens_per_image))
+        )
 
     kept = conversation
     if conversation:
         # Charge the turn being answered before anything else: it must never be
         # the message the budget squeezes out.
         keep_from = len(conversation) - 1
-        used = _estimate_tokens(conversation[keep_from]["content"])
+        used = message_cost(keep_from, conversation[keep_from])
         for index in range(len(conversation) - 2, -1, -1):
-            cost = _estimate_tokens(conversation[index]["content"])
+            cost = message_cost(index, conversation[index])
             if used + cost > room:
                 break
             used += cost
@@ -159,10 +192,16 @@ def _merge_consecutive_roles(messages: List[dict]) -> List[dict]:
     for message in messages:
         if merged and merged[-1].get("role") == message.get("role"):
             previous = merged.pop()
+            previous_images = previous.get("images") if isinstance(previous.get("images"), list) else []
+            current_images = message.get("images") if isinstance(message.get("images"), list) else []
             message = {
                 **message,
                 "content": f"{previous.get('content') or ''}\n\n{message.get('content') or ''}".strip(),
             }
+            if previous.get("role") == "user":
+                combined_images = list(dict.fromkeys([*previous_images, *current_images]))
+                if combined_images:
+                    message["images"] = combined_images
         merged.append(message)
     return merged
 
@@ -181,6 +220,7 @@ def trim_oldest_context_for_fallback(
     *,
     target_token_limit: int,
     context_info: Optional[dict] = None,
+    image_tokens_per_image: int = 0,
 ) -> tuple[List[dict], Dict[str, object]]:
     """Fit an over-long request to the provider's input cap, newest turns first.
 
@@ -197,15 +237,19 @@ def trim_oldest_context_for_fallback(
     request_messages, omitted = select_recent_messages(
         sanitized,
         token_budget=int(target / ESTIMATOR_FULL_REQUEST_CUSHION),
+        image_tokens_per_image=image_tokens_per_image,
     )
-    estimated_tokens = _estimate_messages(request_messages)
+    estimated_tokens = _estimate_messages(request_messages, image_tokens_per_image)
     info = dict(context_info or {})
     info.update(
         {
             "sent_estimate_tokens": estimated_tokens,
             "estimated_new_tokens": estimated_tokens,
             "measured_input_tokens": 0,
-            "guard_input_tokens": estimate_request_input_tokens(request_messages),
+            "guard_input_tokens": estimate_request_input_tokens(
+                request_messages,
+                image_tokens_per_image,
+            ),
             "context_truncated": omitted > 0,
             "omitted_message_count": omitted,
             "fallback_target_tokens": target,
@@ -214,13 +258,30 @@ def trim_oldest_context_for_fallback(
     return request_messages, info
 
 
-def _estimate_messages(messages: List[dict]) -> int:
-    return sum(_estimate_tokens(str(m.get("content", ""))) for m in messages)
+def _estimate_messages(messages: List[dict], image_tokens_per_image: int = 0) -> int:
+    latest_user_index = next(
+        (
+            index
+            for index in range(len(messages) - 1, -1, -1)
+            if messages[index].get("role") == "user"
+        ),
+        None,
+    )
+    estimate = 0
+    for index, message in enumerate(messages):
+        estimate += _estimate_tokens(str(message.get("content", "")))
+        images = message.get("images")
+        if index == latest_user_index and isinstance(images, list):
+            estimate += len(images) * max(0, int(image_tokens_per_image))
+    return estimate
 
 
-def estimate_request_input_tokens(messages: List[dict]) -> int:
+def estimate_request_input_tokens(messages: List[dict], image_tokens_per_image: int = 0) -> int:
     """Estimate a built request with a cushion for token-estimator error."""
-    return int(ESTIMATOR_FULL_REQUEST_CUSHION * max(_estimate_messages(messages), 1))
+    return int(
+        ESTIMATOR_FULL_REQUEST_CUSHION
+        * max(_estimate_messages(messages, image_tokens_per_image), 1)
+    )
 
 
 def estimate_reply_tokens(text: str) -> int:
@@ -236,6 +297,7 @@ def prepare_context_request(
     messages: List[dict],
     *,
     soft_token_limit: int = DEFAULT_SOFT_TOKEN_LIMIT,
+    image_tokens_per_image: int = 0,
 ) -> tuple[List[dict], Dict[str, object]]:
     """Sanitize a chat request and describe its context-window usage.
 
@@ -250,7 +312,7 @@ def prepare_context_request(
         if message["role"] == "system"
     )
     measured_input_tokens = _latest_assistant_usage(prepared_messages)["prompt_tokens"]
-    sent_estimate_tokens = _estimate_messages(prepared_messages)
+    sent_estimate_tokens = _estimate_messages(prepared_messages, image_tokens_per_image)
     input_tokens = measured_input_tokens or sent_estimate_tokens
     return prepared_messages, {
         "input_tokens": input_tokens,

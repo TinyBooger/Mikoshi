@@ -14,6 +14,7 @@ import rehypeHighlight from 'rehype-highlight';
 import CodeBlock from '../components/CodeBlock';
 import MarkdownLink from '../components/MarkdownLink';
 import MarkdownTable from '../components/MarkdownTable';
+import MarkdownImage from '../components/MarkdownImage';
 import { HIGHLIGHT_ALIASES, HIGHLIGHT_LANGUAGES } from './highlightLanguages';
 import { GRADIENT_BACKGROUNDS } from './backgroundPresets';
 
@@ -81,6 +82,14 @@ export const MARKDOWN_COMPONENTS = {
   table: MarkdownTable,
 };
 
+// Chat-only variant: markdown images become small clickable previews that open
+// a full-image lightbox. The share card keeps plain `<img>` elements because it
+// is a stateless tree rasterised by html2canvas.
+export const INTERACTIVE_MARKDOWN_COMPONENTS = {
+  ...MARKDOWN_COMPONENTS,
+  img: MarkdownImage,
+};
+
 // Ceiling is defined by the highest entry in SHARED_TOKEN_TIERS.
 export const SHARED_TOKEN_LIMITS = { min: 1, defaultValue: 4096 };
 export const SHARED_TOKEN_TIERS = [
@@ -112,10 +121,10 @@ export const SPECIAL_IMPROVISING_GREETING = '[IMPROVISE_GREETING]';
 export const CHAT_INPUT_MAX_HEIGHT = 200;
 export const CHAT_INPUT_BASE_HEIGHT = 44;
 
-// Right padding that keeps typed text clear of the voice/send buttons while
-// they sit inline with a one-line field. `utils/textarea.js` measures against
-// this same width, so the one-line / tool-row decision cannot oscillate.
-export const CHAT_INPUT_INLINE_ACTIONS_PADDING = '5.7rem';
+// Right padding that keeps typed text clear of the image/voice/send buttons
+// while they sit inline with a one-line field. `utils/textarea.js` measures
+// against this same width, so the one-line / tool-row decision cannot oscillate.
+export const CHAT_INPUT_INLINE_ACTIONS_PADDING = '8.5rem';
 
 // Extra trailing room for the recording waveform that appears left of the voice
 // button: wave slot width (8rem) + the toolbar gap (0.375rem).

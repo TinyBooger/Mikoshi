@@ -37,6 +37,113 @@
   cursor: not-allowed;
 }
 
+.chat-composer-image-previews {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.55rem 0.65rem 0;
+}
+
+.chat-composer-image-preview {
+  position: relative;
+  display: flex;
+  flex: 0 0 76px;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.chat-composer-image-preview img {
+  width: 76px;
+  height: 58px;
+  border-radius: 0.55rem;
+  object-fit: cover;
+  background: #f3f0f7;
+}
+
+/* The composer keeps its compact cropped thumbnail; clicking it opens the
+   same full-ratio lightbox used by images already sent in the chat. */
+.chat-composer-image-preview .image-preview {
+  overflow: hidden;
+  flex: 0 0 auto;
+  border-radius: 0.55rem;
+  background: #f3f0f7;
+}
+
+.chat-composer-image-preview .image-preview .image-preview-thumb {
+  width: 76px;
+  height: 58px;
+  max-height: none;
+  border-radius: 0.55rem;
+  object-fit: cover;
+  background: #f3f0f7;
+}
+
+.chat-composer-image-status {
+  max-width: 100%;
+  overflow: hidden;
+  color: #777181;
+  font-size: 0.65rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-composer-image-status--failed {
+  color: #b42332;
+}
+
+.chat-composer-image-remove {
+  position: absolute;
+  top: -0.3rem;
+  right: -0.3rem;
+  display: flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #37313f;
+  color: #fff;
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.chat-composer-image-remove:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.chat-composer-image-button {
+  display: flex;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(243, 238, 249, 0.95) 0%, rgba(235, 229, 241, 0.9) 100%);
+  box-shadow: 0 8px 16px rgba(141, 125, 176, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  color: #5f567f;
+  cursor: pointer;
+  font-size: 16px;
+  outline: none;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.chat-composer-image-button:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(246, 241, 251, 0.98) 0%, rgba(239, 233, 246, 0.92) 100%);
+  color: #554d73;
+}
+
+.chat-composer-image-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 /* One-line layout: the tools float over the field's trailing edge so the border
    box stays a single pill and the field keeps matching left/right insets. */
 .chat-composer-toolbar {
@@ -58,7 +165,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-composer {
+  .chat-composer,
+  .chat-composer-image-button {
     transition: none;
   }
 }

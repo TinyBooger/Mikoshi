@@ -27,6 +27,13 @@ export const getChatErrorMessage = (errorPayload) => {
   if (errorPayload?.error === 'CONTEXT_WINDOW_EXCEEDED') {
     return errorPayload?.message || '当前消息仍超出模型上下文限制，请缩短内容后重试。';
   }
+  if (
+    errorPayload?.error === 'VISION_NOT_SUPPORTED'
+    || errorPayload?.error === 'INVALID_IMAGE_IDS'
+    || errorPayload?.error === 'INVALID_IMAGE_TARGET'
+  ) {
+    return errorPayload?.message || '图片无效或当前模型不支持图片输入。';
+  }
   if (typeof errorPayload?.error === 'string') {
     return errorPayload.error;
   }

@@ -1,3 +1,5 @@
+import asyncio
+import base64
 import logging
 import os
 
@@ -5,6 +7,7 @@ import anyio
 from openai import AsyncOpenAI
 
 from model_configs import PROVIDER_DEEPSEEK, get_model
+from utils.chat_image_utils import chat_image_path
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +52,86 @@ def _get_client_for_model(model):
     if _is_deepseek_model(model):
         return client
     return qwen_client
+
+
+def _read_chat_image_data_url(image_id, image_owner_id):
+    image_path = chat_image_path(image_id, image_owner_id)
+    with open(image_path, "rb") as image_file:
+        image_data = base64.b64encode(image_file.read()).decode("ascii")
+    return f"data:image/jpeg;base64,{image_data}"
+
+
+def build_provider_message_content(
+    message,
+    *,
+    include_images,
+    image_owner_id=None,
+    image_detail=None,
+):
+    """Build content for one stored user message, loading its image IDs on demand."""
+    text = message.get("content")
+    if not isinstance(text, str):
+        raise ValueError("Stored user message content must be text")
+
+    images = message.get("images")
+    image_ids = (
+        [image_id.strip() for image_id in images if isinstance(image_id, str) and image_id.strip()]
+        if isinstance(images, list)
+        else []
+    )
+    if not image_ids:
+        return text
+
+    if not include_images:
+        return [{"type": "text", "text": f"{text}\n[image]"}]
+
+    content = [{"type": "text", "text": text}]
+    for image_id in image_ids:
+        try:
+            data_url = _read_chat_image_data_url(image_id, image_owner_id)
+        except (FileNotFoundError, OSError, ValueError):
+            content[0]["text"] += "\n[image]"
+            continue
+        image_url = {"url": data_url}
+        if image_detail:
+            image_url["detail"] = image_detail
+        content.append({"type": "image_url", "image_url": image_url})
+    return content
+
+
+def build_provider_messages(messages, model, image_owner_id=None):
+    """Convert stored messages to provider shape and include only the newest turn's images."""
+    model_config = get_model(model) if isinstance(model, str) else None
+    supports_vision = bool(model_config and model_config.support_vision)
+    latest_user_index = next(
+        (
+            index
+            for index in range(len(messages) - 1, -1, -1)
+            if isinstance(messages[index], dict) and messages[index].get("role") == "user"
+        ),
+        None,
+    )
+    image_detail = "low" if _is_deepseek_model(model) else None
+
+    provider_messages = []
+    for index, message in enumerate(messages):
+        if not isinstance(message, dict):
+            continue
+        role = message.get("role")
+        content = message.get("content")
+        if role == "user" and message.get("images"):
+            content = build_provider_message_content(
+                message,
+                include_images=(
+                    supports_vision
+                    and image_owner_id is not None
+                    and index == latest_user_index
+                ),
+                image_owner_id=image_owner_id,
+                image_detail=image_detail,
+            )
+        provider_messages.append({"role": role, "content": content})
+    return provider_messages
 
 
 def _thinking_off_extra_body(model):
@@ -102,6 +185,7 @@ async def stream_chat_completion_with_config(
     top_p=None,
     presence_penalty=None,
     frequency_penalty=None,
+    image_owner_id=None,
 ):
     """Stream a completion, sending only the generation parameters that are set.
 
@@ -111,6 +195,12 @@ async def stream_chat_completion_with_config(
     support are dropped for the same reason: it would only look like tuning.
     """
     selected_client = _get_client_for_model(model)
+    provider_messages = await asyncio.to_thread(
+        build_provider_messages,
+        messages,
+        model,
+        image_owner_id,
+    )
     extra_body = _thinking_off_extra_body(model)
     _log_thinking_policy_once(model, extra_body)
     generation_params = {
@@ -128,7 +218,7 @@ async def stream_chat_completion_with_config(
         requested &= supported
     stream = await selected_client.chat.completions.create(
         model=model,
-        messages=messages,
+        messages=provider_messages,
         stream=True,
         stream_options={"include_usage": True},
         extra_body=extra_body,

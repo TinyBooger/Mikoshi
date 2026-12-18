@@ -5,6 +5,7 @@ import {
   REMARK_PLUGINS,
   REHYPE_PLUGINS,
   MARKDOWN_COMPONENTS,
+  INTERACTIVE_MARKDOWN_COMPONENTS,
 } from '../utils/chatPageConstants';
 
 /**
@@ -24,7 +25,7 @@ import {
  * `className` appends to `.chat-markdown`, which is what lets the share card
  * layer surface fixes on top without forking the chat's typography.
  */
-const MarkdownMessage = ({ content, role, className }) => {
+const MarkdownMessage = ({ content, role, className, enableImagePreview = false }) => {
   if (!content) return null;
   // User messages are typed input where literal newlines matter, so convert
   // single newlines into Markdown hard breaks (two trailing spaces). Character
@@ -35,7 +36,7 @@ const MarkdownMessage = ({ content, role, className }) => {
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS}
         rehypePlugins={REHYPE_PLUGINS}
-        components={MARKDOWN_COMPONENTS}
+        components={enableImagePreview ? INTERACTIVE_MARKDOWN_COMPONENTS : MARKDOWN_COMPONENTS}
       >
         {text}
       </ReactMarkdown>

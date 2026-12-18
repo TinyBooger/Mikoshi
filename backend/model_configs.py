@@ -150,6 +150,7 @@ class ModelConfig:
         max_input_tokens: Optional[int] = None,
         # Capabilities
         thinking: bool = False,
+        support_vision: bool = False,
         # Which optional generation params take effect. ``None`` derives the set
         # from ``provider`` (see SUPPORTED_GENERATION_PARAMS_BY_PROVIDER).
         generation_params: Optional[frozenset] = None,
@@ -172,6 +173,7 @@ class ModelConfig:
         self.max_output_tokens = max_output_tokens
         self.max_input_tokens = max_input_tokens
         self.thinking = thinking
+        self.support_vision = support_vision
         self.generation_params = (
             frozenset(generation_params) if generation_params is not None else None
         )
@@ -318,6 +320,7 @@ MODELS: List[ModelConfig] = [
         # deepseek-v4-pro honours it in non-thinking mode and keeps the default
         # provider set.
         generation_params=frozenset({"temperature", "max_tokens"}),
+        support_vision=True,
         max_concurrent=2500,
         multiplier=1.9,
     ),
@@ -356,6 +359,7 @@ MODELS: List[ModelConfig] = [
         max_output_tokens=64_000,
         max_input_tokens=1_000_000,
         thinking=True,
+        support_vision=True,
         rpm=30_000,
         tpm=10_000_000,
         multiplier=2.5,
@@ -371,6 +375,7 @@ MODELS: List[ModelConfig] = [
         max_output_tokens=128_000,
         max_input_tokens=32_000,
         thinking=True,
+        support_vision=True,
         rpm=30_000,
         tpm=5_000_000,
         multiplier=0.25,

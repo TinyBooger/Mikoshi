@@ -73,18 +73,30 @@ def generate_chat_message_id() -> str:
     return f"msg_{uuid.uuid4()}"
 
 
+def _normalize_image_ids(images: Any) -> list[str]:
+    if not isinstance(images, list):
+        return []
+    return [
+        image_id.strip()
+        for image_id in images
+        if isinstance(image_id, str) and image_id.strip()
+    ]
+
+
 def _normalize_message(message: Any) -> Optional[dict[str, Any]]:
     if not isinstance(message, dict):
         return None
 
     role = str(message.get("role") or "").strip().lower()
     content = message.get("content")
-    if not role or not isinstance(content, str) or not content.strip():
+    images = _normalize_image_ids(message.get("images"))
+    if not role or not isinstance(content, str) or (not content.strip() and not images):
         return None
 
     normalized = dict(message)
     normalized["role"] = role
     normalized["content"] = content
+    normalized["images"] = images
 
     if role == "system":
         normalized.pop("is_pinned", None)
@@ -303,12 +315,22 @@ def count_chat_history_messages(raw_messages: Any, branch_id: str | None = None)
     return len(get_chat_history_messages(raw_messages, branch_id))
 
 
-def _serialize_stored_message(item: ChatHistoryMessage) -> Optional[dict[str, Any]]:
+def _serialize_stored_message(
+    item: ChatHistoryMessage,
+    owner_id: str | None = None,
+) -> Optional[dict[str, Any]]:
     """JSON-friendly form of one stored message."""
+    image_ids = _normalize_image_ids(getattr(item, "images", None))
     message: dict[str, Any] = {
         "role": item.role,
         "content": item.content,
+        "images": image_ids,
     }
+    if owner_id and image_ids:
+        message["image_urls"] = [
+            f"/static/images/chat_uploads/{owner_id}/{image_id}.jpg"
+            for image_id in image_ids
+        ]
     # Empty for rows whose stored time is not trustworthy, so the client has
     # nothing to render a (wrong) clock from.
     created_at = _display_timestamp(item.created_at)
@@ -417,7 +439,7 @@ def _fetch_branch_pinned_messages(
     )
     return [
         message
-        for message in (_serialize_stored_message(row) for row in rows)
+        for message in (_serialize_stored_message(row, entry.user_id) for row in rows)
         if message is not None
     ]
 
@@ -458,7 +480,7 @@ def _build_chat_history_payload_from_store(
         )
         serialized_messages = [
             message
-            for message in (_serialize_stored_message(item) for item in branch_messages)
+            for message in (_serialize_stored_message(item, entry.user_id) for item in branch_messages)
             if message is not None
         ]
 
@@ -566,7 +588,7 @@ def fetch_chat_history_branch_context(
     )
     messages = [
         message
-        for message in (_serialize_stored_message(row) for row in rows)
+        for message in (_serialize_stored_message(row, entry.user_id) for row in rows)
         if message is not None
     ]
     return branch_metadata, messages, omitted_count, target_role
@@ -607,7 +629,10 @@ def _require_user_message(message: Any) -> dict[str, Any]:
         or not isinstance(message.get("message_id"), str)
         or not message["message_id"].strip()
         or not isinstance(message.get("content"), str)
-        or not message["content"].strip()
+        or (
+            not message["content"].strip()
+            and not _normalize_image_ids(message.get("images"))
+        )
     ):
         raise ChatTurnContextError(
             "INVALID_CHAT_TURN",
@@ -624,6 +649,7 @@ def build_chat_turn_context(
     branch_id: str | None,
     system_messages: list[dict[str, Any]],
     token_budget: int = HISTORY_TOKEN_BUDGET,
+    image_tokens_per_image: int = 0,
     message_window: int = HISTORY_CONTEXT_MESSAGE_WINDOW,
     turn_message: dict[str, Any] | None = None,
     fork_from_message_id: str | None = None,
@@ -741,6 +767,7 @@ def build_chat_turn_context(
     selected, trimmed_count = select_recent_messages(
         [*system_messages, *stored_messages],
         token_budget=token_budget,
+        image_tokens_per_image=image_tokens_per_image,
     )
     if not selected:
         raise ChatTurnContextError(
@@ -834,6 +861,7 @@ def append_chat_history_turn_to_store(
                 message_id=message.get("message_id") if isinstance(message.get("message_id"), str) else None,
                 role=role,
                 content=message["content"],
+                images=_normalize_image_ids(message.get("images")),
                 usage=message.get("usage") if isinstance(message.get("usage"), dict) else None,
                 is_pinned=bool(message.get("is_pinned")),
                 created_seq=next_seq,
@@ -984,6 +1012,7 @@ def _sync_chat_history_store(
                     "message_id": message_id,
                     "role": role,
                     "content": message.get("content") or "",
+                    "images": _normalize_image_ids(message.get("images")),
                     "usage": message.get("usage") if isinstance(message.get("usage"), dict) else None,
                     "is_pinned": bool(message.get("is_pinned")) if role in {"user", "assistant"} else False,
                     "created_seq": index,
@@ -1092,7 +1121,7 @@ def fetch_chat_history_branch_page(
         "pinned_messages": _fetch_branch_pinned_messages(db, entry, branch_id),
         "messages": [
             message
-            for message in (_serialize_stored_message(row) for row in rows)
+            for message in (_serialize_stored_message(row, entry.user_id) for row in rows)
             if message is not None
         ],
     }
