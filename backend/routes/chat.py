@@ -37,6 +37,7 @@ from utils.chat_history_utils import (
     get_chat_history_messages,
     set_chat_history_active_branch,
     replace_chat_history_branch_messages,
+    resolve_chat_history_fork_parent,
     fork_chat_history_branch,
     generate_chat_message_id,
     fetch_user_chat_history_paginated,
@@ -640,24 +641,12 @@ def _persist_chat_history_turn(
             )
             return existing_entry, {"branch_id": source_branch_id}, False
 
-        source_branch = get_chat_history_branch(existing_payload, source_branch_id)
-        first_message_index = next(
-            (
-                index
-                for index, message in enumerate(source_messages)
-                if message.get("role") != "system"
-            ),
-            None,
+        parent_branch_id, parent_message_id = resolve_chat_history_fork_parent(
+            existing_payload,
+            source_branch_id=source_branch_id,
+            fork_index=fork_index,
+            fork_from_message_id=fork_from_message_id,
         )
-        parent_branch_id = source_branch_id
-        parent_message_id = fork_from_message_id
-        if (
-            fork_index == first_message_index
-            and source_branch.get("parent_branch_id")
-            and source_branch.get("parent_message_id")
-        ):
-            parent_branch_id = source_branch["parent_branch_id"]
-            parent_message_id = source_branch["parent_message_id"]
 
         updated_messages = [*source_messages[:fork_index], fork_message]
     elif existing_entry:
@@ -730,7 +719,7 @@ def _persist_chat_history_turn(
         payload=payload,
     )
     saved_branch = get_chat_history_branch(message_payload)
-    return entry, {
+    branch_metadata = {
         "branch_id": saved_branch.get("branch_id"),
         "parent_branch_id": saved_branch.get("parent_branch_id"),
         "parent_message_id": saved_branch.get("parent_message_id"),
@@ -738,7 +727,10 @@ def _persist_chat_history_turn(
         "created_at": saved_branch.get("created_at"),
         "last_updated": saved_branch.get("last_updated"),
         "message_count": len(updated_messages),
-    }, True
+    }
+    if fork_from_message_id and isinstance(fork_message, dict) and fork_message.get("message_id"):
+        branch_metadata["divergent_message_id"] = fork_message["message_id"]
+    return entry, branch_metadata, True
 
 @router.websocket("/api/chat/voice-to-text/stream")
 async def voice_to_text_stream(websocket: WebSocket):

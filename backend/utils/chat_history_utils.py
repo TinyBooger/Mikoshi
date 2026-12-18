@@ -269,6 +269,76 @@ def replace_chat_history_branch_messages(
     return payload, target_branch
 
 
+def _find_branch_message_index(branch: dict[str, Any] | None, message_id: str | None) -> int | None:
+    if not branch or not message_id:
+        return None
+    for index, message in enumerate(branch.get("messages") or []):
+        if message.get("message_id") == message_id:
+            return index
+    return None
+
+
+def resolve_chat_history_fork_parent(
+    raw_messages: Any,
+    *,
+    source_branch_id: str | None,
+    fork_index: int,
+    fork_from_message_id: str,
+) -> tuple[str, str]:
+    """Return the ``(parent_branch_id, parent_message_id)`` for a new fork branch.
+
+    Branches are root-to-leaf snapshots (each holds the shared prefix plus its own
+    continuation), so a message can be inherited from an ancestor. First walk up
+    past branches whose divergent message comes later: the branch that introduced
+    the message being replaced is the one that owns the fork point.
+
+    If that message is the owner's own replacement of its parent's message, the
+    new branch is another alternative at the same split, so it becomes a sibling
+    under the owner's parent. Otherwise it starts a new child of the owner.
+    """
+    payload = normalize_chat_history_payload(raw_messages)
+    branches_by_id = {branch["branch_id"]: branch for branch in payload["branches"]}
+    source_branch = get_chat_history_branch(payload, source_branch_id)
+    owner = source_branch
+    visited: set[str] = set()
+
+    while owner.get("branch_id") not in visited:
+        visited.add(owner.get("branch_id"))
+        parent_branch_id = owner.get("parent_branch_id")
+        parent_message_id = owner.get("parent_message_id")
+        parent_branch = branches_by_id.get(parent_branch_id)
+        divergence_index = _find_branch_message_index(parent_branch, parent_message_id)
+        if parent_branch is None or divergence_index is None or fork_index >= divergence_index:
+            break
+        owner_messages = owner.get("messages") or []
+        parent_messages = parent_branch.get("messages") or []
+        # The prefix before a branch's divergence is copied from its parent. Only
+        # an unchanged, inherited message can belong to an ancestor.
+        if (
+            fork_index >= len(owner_messages)
+            or fork_index >= len(parent_messages)
+            or owner_messages[fork_index].get("message_id") != fork_from_message_id
+            or parent_messages[fork_index].get("message_id") != fork_from_message_id
+        ):
+            break
+        owner = parent_branch
+
+    owner_id = owner.get("branch_id") or source_branch_id
+    parent_branch_id = owner.get("parent_branch_id")
+    parent_message_id = owner.get("parent_message_id")
+    parent_branch = branches_by_id.get(parent_branch_id)
+    divergence_index = _find_branch_message_index(parent_branch, parent_message_id)
+    owner_messages = owner.get("messages") or []
+    if (
+        divergence_index is not None
+        and divergence_index == fork_index
+        and fork_index < len(owner_messages)
+        and owner_messages[fork_index].get("message_id") == fork_from_message_id
+    ):
+        return parent_branch_id, parent_message_id
+    return owner_id, fork_from_message_id
+
+
 def fork_chat_history_branch(
     raw_messages: Any,
     *,
@@ -444,6 +514,47 @@ def _fetch_branch_pinned_messages(
     ]
 
 
+def resolve_chat_history_branch_divergent_message_id(
+    db: Session,
+    entry: ChatHistory,
+    branch: ChatHistoryBranch,
+) -> str | None:
+    """Message that marks where ``branch`` leaves its parent snapshot.
+
+    That is the branch's own message at the parent message's position: a fork
+    replaces ``parent_message_id`` with a newly created message, whereas the
+    parent keeps the original. Exposed with branch metadata so clients can place
+    ancestor branch controls even when the parent's copy sits outside a paged window.
+    """
+    if not branch.parent_branch_id or not branch.parent_message_id:
+        return None
+    fork_seq = (
+        db.query(ChatHistoryMessage.created_seq)
+        .filter(
+            ChatHistoryMessage.chat_id == entry.chat_id,
+            ChatHistoryMessage.branch_id == branch.parent_branch_id,
+            ChatHistoryMessage.message_id == branch.parent_message_id,
+        )
+        .order_by(ChatHistoryMessage.created_seq.asc())
+        .limit(1)
+        .first()
+    )
+    if fork_seq is None:
+        return None
+    replacement = (
+        db.query(ChatHistoryMessage.message_id)
+        .filter(
+            ChatHistoryMessage.chat_id == entry.chat_id,
+            ChatHistoryMessage.branch_id == branch.branch_id,
+            ChatHistoryMessage.created_seq == fork_seq[0],
+        )
+        .order_by(ChatHistoryMessage.id.asc())
+        .first()
+    )
+    message_id = replacement[0] if replacement else None
+    return message_id if isinstance(message_id, str) and message_id else None
+
+
 def _build_chat_history_payload_from_store(
     db: Session,
     entry: ChatHistory,
@@ -489,6 +600,7 @@ def _build_chat_history_payload_from_store(
                 "branch_id": branch.branch_id,
                 "parent_branch_id": branch.parent_branch_id,
                 "parent_message_id": branch.parent_message_id,
+                "divergent_message_id": resolve_chat_history_branch_divergent_message_id(db, entry, branch),
                 "label": branch.label or "Branch",
                 "created_at": branch.created_at.isoformat() if branch.created_at else None,
                 "last_updated": branch.last_updated.isoformat() if branch.last_updated else None,
@@ -823,6 +935,7 @@ def append_chat_history_turn_to_store(
             "branch_id": branch.branch_id,
             "parent_branch_id": branch.parent_branch_id,
             "parent_message_id": branch.parent_message_id,
+            "divergent_message_id": resolve_chat_history_branch_divergent_message_id(db, entry, branch),
             "label": branch.label,
             "created_at": branch.created_at.isoformat() if branch.created_at else None,
             "last_updated": branch.last_updated.isoformat() if branch.last_updated else None,
@@ -878,6 +991,7 @@ def append_chat_history_turn_to_store(
         "branch_id": branch.branch_id,
         "parent_branch_id": branch.parent_branch_id,
         "parent_message_id": branch.parent_message_id,
+        "divergent_message_id": resolve_chat_history_branch_divergent_message_id(db, entry, branch),
         "label": branch.label,
         "created_at": branch.created_at.isoformat() if branch.created_at else None,
         "last_updated": branch.last_updated.isoformat() if branch.last_updated else None,

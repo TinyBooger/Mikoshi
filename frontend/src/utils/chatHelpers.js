@@ -61,6 +61,9 @@ export const normalizeChatBranch = (branch, index = 0) => {
     parent_message_id: typeof branch?.parent_message_id === 'string' && branch.parent_message_id.trim()
       ? branch.parent_message_id.trim()
       : null,
+    divergent_message_id: typeof branch?.divergent_message_id === 'string' && branch.divergent_message_id.trim()
+      ? branch.divergent_message_id.trim()
+      : null,
     label: typeof branch?.label === 'string' && branch.label.trim()
       ? branch.label.trim()
       : (index === 0 ? 'Main' : `Branch ${index + 1}`),
@@ -141,6 +144,7 @@ export const updateChatEntryBranchMessages = (chatEntry, branchId, nextMessages,
           label: extraFields.label,
           parent_branch_id: extraFields.parent_branch_id,
           parent_message_id: extraFields.parent_message_id,
+          divergent_message_id: extraFields.divergent_message_id,
           created_at: extraFields.created_at || new Date().toISOString(),
           last_updated: extraFields.last_updated || new Date().toISOString(),
           message_count: extraFields.message_count,
@@ -163,62 +167,87 @@ export const updateChatEntryBranchMessages = (chatEntry, branchId, nextMessages,
 // Fork / Branch navigation
 // ---------------------------------------------------------------------------
 
+const branchStartSeq = (branch) => (Number.isFinite(branch?.oldest_seq) ? branch.oldest_seq : 0);
+
+// The message on the active lineage where `childBranch` leaves `parentBranch`.
+// The server marks it on every branch, which stays exact even when a paged window
+// no longer holds the fork message. Older payloads without the marker fall back
+// to comparing complete snapshots only, so a truncated tail is never mistaken for
+// the divergence point.
+const resolveDivergentMessageId = (activeBranch, parentBranch, childBranch) => {
+  const activeIds = new Set(
+    (activeBranch?.messages || []).map((message) => message?.message_id).filter(Boolean),
+  );
+  const markedId = typeof childBranch?.divergent_message_id === 'string'
+    ? childBranch.divergent_message_id.trim()
+    : '';
+  if (markedId) return activeIds.has(markedId) ? markedId : null;
+  if (branchStartSeq(activeBranch) !== 0 || branchStartSeq(parentBranch) !== 0) return null;
+  const parentIds = new Set(
+    (parentBranch?.messages || []).map((message) => message?.message_id).filter(Boolean),
+  );
+  for (const message of activeBranch?.messages || []) {
+    const messageId = message?.message_id;
+    if (messageId && parentIds.size > 0 && !parentIds.has(messageId)) return messageId;
+  }
+  return null;
+};
+
 /**
- * Computes branch navigator info for each message that sits at a branch divergence point.
+ * Computes branch navigator info for each visible fork point on the active branch.
  * Returns a Map<messageId, { currentIdx, options: Branch[] }>
+ *
+ * Branches are snapshots, so a deep branch also contains every fork its ancestors
+ * passed through. Both its own children and every ancestor split on its path get a
+ * navigator; at an ancestor split the highlighted option is the direct child on
+ * the path to the active branch.
  */
 export const computeForkNav = (allBranches, activeBranchId) => {
-  if (!allBranches || allBranches.length <= 1) return new Map();
+  if (!Array.isArray(allBranches) || allBranches.length <= 1) return new Map();
   const activeBranch = allBranches.find((b) => b.branch_id === activeBranchId);
   if (!activeBranch) return new Map();
+  const branchesById = new Map(allBranches.map((branch) => [branch.branch_id, branch]));
   const result = new Map();
 
-  // Case 1: active branch has direct children — show navigator at the fork-source message
-  const childrenByParentMsg = {};
+  const childrenByFork = new Map();
   for (const branch of allBranches) {
-    if (branch.parent_branch_id === activeBranchId && branch.parent_message_id) {
-      if (!childrenByParentMsg[branch.parent_message_id]) {
-        childrenByParentMsg[branch.parent_message_id] = [];
-      }
-      childrenByParentMsg[branch.parent_message_id].push(branch);
-    }
-  }
-  for (const [parentMsgId, children] of Object.entries(childrenByParentMsg)) {
-    result.set(parentMsgId, { currentIdx: 0, options: [activeBranch, ...children] });
+    if (!branch?.parent_branch_id || !branch?.parent_message_id) continue;
+    const key = `${branch.parent_branch_id}\u0000${branch.parent_message_id}`;
+    const children = childrenByFork.get(key) || [];
+    children.push(branch);
+    childrenByFork.set(key, children);
   }
 
-  // Case 2: active branch is a child — show navigator at its first diverging message
-  if (activeBranch.parent_message_id && activeBranch.parent_branch_id) {
-    const parentBranch = allBranches.find((b) => b.branch_id === activeBranch.parent_branch_id);
-    const siblings = allBranches.filter(
-      (b) =>
-        b.parent_branch_id === activeBranch.parent_branch_id &&
-        b.parent_message_id === activeBranch.parent_message_id,
-    );
-    const options = parentBranch ? [parentBranch, ...siblings] : [...siblings];
-    const currentIdx = options.findIndex((b) => b?.branch_id === activeBranchId);
-    const parentMsgIds = new Set(
-      (parentBranch?.messages || []).map((m) => m?.message_id).filter(Boolean),
-    );
-    // Both sides may hold only a tail of their branch, so rows below the parent's
-    // first loaded seq cannot be checked: they are shared prefix by definition and
-    // the parent simply has not paged that far, so skipping them avoids reporting
-    // a shared message as the divergence point.
-    const parentStartSeq = Number.isFinite(parentBranch?.oldest_seq) ? parentBranch.oldest_seq : 0;
-    const activeStartSeq = Number.isFinite(activeBranch.oldest_seq) ? activeBranch.oldest_seq : 0;
-    const skipAhead = Math.max(0, parentStartSeq - activeStartSeq);
-    const activeMessages = activeBranch.messages || [];
-    let forkMessageId = null;
-    for (let index = skipAhead; index < activeMessages.length; index += 1) {
-      const messageId = activeMessages[index]?.message_id;
-      if (messageId && !parentMsgIds.has(messageId)) {
-        forkMessageId = messageId;
-        break;
-      }
+  // The active branch is the parent side of any forks made from its own messages.
+  for (const [key, children] of childrenByFork) {
+    const [parentBranchId, parentMessageId] = key.split('\u0000');
+    if (parentBranchId === activeBranchId) {
+      result.set(parentMessageId, { currentIdx: 0, options: [activeBranch, ...children] });
     }
-    if (forkMessageId && !result.has(forkMessageId)) {
+  }
+
+  // Walk up the ancestry: each ancestor split is a fork the active branch is on
+  // one side of. The navigator belongs on this chain's replacement message.
+  let childOnPath = activeBranch;
+  const visited = new Set();
+  while (
+    childOnPath?.parent_branch_id
+    && childOnPath?.parent_message_id
+    && !visited.has(childOnPath.branch_id)
+  ) {
+    visited.add(childOnPath.branch_id);
+    const parentBranch = branchesById.get(childOnPath.parent_branch_id);
+    if (!parentBranch) break;
+    const siblings = childrenByFork.get(
+      `${childOnPath.parent_branch_id}\u0000${childOnPath.parent_message_id}`,
+    ) || [childOnPath];
+    const options = [parentBranch, ...siblings];
+    const currentIdx = options.findIndex((branch) => branch.branch_id === childOnPath.branch_id);
+    const forkMessageId = resolveDivergentMessageId(activeBranch, parentBranch, childOnPath);
+    if (currentIdx >= 0 && forkMessageId && !result.has(forkMessageId)) {
       result.set(forkMessageId, { currentIdx, options });
     }
+    childOnPath = parentBranch;
   }
 
   return result;
