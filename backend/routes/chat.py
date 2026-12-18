@@ -16,6 +16,7 @@ from utils.chat_image_utils import (
     CHAT_IMAGE_ID_PATTERN,
     InvalidChatImageError,
     chat_image_path,
+    chat_image_public_url,
     normalize_chat_image,
     save_normalized_chat_image,
 )
@@ -1760,9 +1761,7 @@ def upload_chat_image(
 
     return {
         "image_id": image_id,
-        "image_url": (
-            f"/static/images/chat_uploads/{current_user.id}/{image_id}.jpg"
-        ),
+        "image_url": chat_image_public_url(image_id, current_user.id),
     }
 
 

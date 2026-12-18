@@ -18,6 +18,7 @@ from utils.context_window import (
     select_recent_messages,
 )
 from utils.prompt_time import MIN_GAP_SECONDS
+from utils.chat_image_utils import chat_image_public_url
 
 
 CHAT_HISTORY_VERSION = 2
@@ -398,7 +399,7 @@ def _serialize_stored_message(
     }
     if owner_id and image_ids:
         message["image_urls"] = [
-            f"/static/images/chat_uploads/{owner_id}/{image_id}.jpg"
+            chat_image_public_url(image_id, owner_id)
             for image_id in image_ids
         ]
     # Empty for rows whose stored time is not trustworthy, so the client has

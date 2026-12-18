@@ -1,4 +1,5 @@
 from io import BytesIO
+import hashlib
 import os
 import re
 import uuid
@@ -17,6 +18,8 @@ CHAT_IMAGE_DIRECTORY = os.path.join(
     "chat_uploads",
 )
 CHAT_IMAGE_ID_PATTERN = re.compile(r"[0-9a-f]{32}\Z")
+SAFE_OWNER_DIRECTORY_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
+HASHED_OWNER_PREFIX = "~"
 
 
 class InvalidChatImageError(Exception):
@@ -73,16 +76,33 @@ def normalize_chat_image(image_bytes: bytes) -> bytes:
         raise InvalidChatImageError("The uploaded file is not a valid supported image.") from exc
 
 
-def chat_image_path(image_id: str, user_id: int) -> str:
-    """Resolve an opaque image ID inside the owning user's upload directory."""
-    if not isinstance(image_id, str) or not CHAT_IMAGE_ID_PATTERN.fullmatch(image_id):
-        raise ValueError("Invalid chat image ID")
+def chat_image_owner_segment(user_id: str | int) -> str:
+    """Map any user ID to a collision-free, filesystem-safe directory name."""
     if user_id is None:
         raise ValueError("Invalid chat image owner")
     owner = str(user_id)
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", owner):
+    if not owner:
         raise ValueError("Invalid chat image owner")
+    if SAFE_OWNER_DIRECTORY_PATTERN.fullmatch(owner):
+        return owner
+    # IDs outside the plain charset (e.g. admin-created accounts keyed by email)
+    # use a hashed segment. '~' is outside the unhashed charset, so the two
+    # schemes can never collide.
+    digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()
+    return f"{HASHED_OWNER_PREFIX}{digest}"
+
+
+def chat_image_path(image_id: str, user_id: str | int) -> str:
+    """Resolve an opaque image ID inside the owning user's upload directory."""
+    if not isinstance(image_id, str) or not CHAT_IMAGE_ID_PATTERN.fullmatch(image_id):
+        raise ValueError("Invalid chat image ID")
+    owner = chat_image_owner_segment(user_id)
     return os.path.join(CHAT_IMAGE_DIRECTORY, owner, f"{image_id}.jpg")
+
+
+def chat_image_public_url(image_id: str, user_id: str | int) -> str:
+    """Public static URL for a saved chat image, matching chat_image_path."""
+    return f"/static/images/chat_uploads/{chat_image_owner_segment(user_id)}/{image_id}.jpg"
 
 
 def chat_image_exists(image_id: str, user_id: int) -> bool:
@@ -92,7 +112,7 @@ def chat_image_exists(image_id: str, user_id: int) -> bool:
         return False
 
 
-def save_normalized_chat_image(image_bytes: bytes, user_id: int) -> str:
+def save_normalized_chat_image(image_bytes: bytes, user_id: str | int) -> str:
     """Persist a normalized JPEG for its owner and return its opaque image ID."""
     image_id = uuid.uuid4().hex
     image_path = chat_image_path(image_id, user_id)
