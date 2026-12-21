@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import ContextWindowIndicator from '../ContextWindowIndicator';
 import ImagePreview from '../ImagePreview';
 import { CreditLockedBanner, BanBanner } from '../ChatBanners';
@@ -17,6 +18,7 @@ import { useVoiceInput } from '../../hooks/useVoiceInput';
 import { useChatRuntimeValue } from '../../hooks/useChatRuntimeState';
 import { useContextWindowUsage } from '../../hooks/useContextWindowUsage';
 import { loadChatDraft, saveChatDraft } from '../../utils/chatDraftStorage';
+import { convertImageToJpeg } from '../../utils/imageUtils';
 import { fetchJson } from '../../lib/apiClient';
 import './ChatInputBar.css';
 
@@ -24,11 +26,117 @@ const MAX_CHAT_IMAGE_FILE_BYTES = 10 * 1024 * 1024;
 const SUPPORTED_CHAT_IMAGE_MIME_TYPES = new Set([
   'image/bmp',
   'image/gif',
+  'image/heic',
+  'image/heic-sequence',
+  'image/heif',
+  'image/heif-sequence',
   'image/jpeg',
   'image/png',
   'image/tiff',
   'image/webp',
 ]);
+const SUPPORTED_CHAT_IMAGE_FILE_EXTENSIONS = /\.(?:bmp|gif|heic|heif|jpe?g|png|tiff?|webp)$/i;
+const GIF_FILE_EXTENSION = /\.gif$/i;
+// HEIC/HEIF is intentionally omitted so iOS transcodes library picks to JPEG.
+const CHAT_IMAGE_ACCEPT = 'image/bmp,image/gif,image/jpeg,image/png,image/tiff,image/webp';
+const SUPPORTED_CHAT_IMAGE_HINT = '请选择 JPEG、PNG、GIF、WebP、HEIC、HEIF、BMP 或 TIFF 图片。';
+const CHAT_IMAGE_DROP_HINT = '支持 JPEG、PNG、GIF、WebP、HEIC、HEIF、BMP 和 TIFF';
+const CHAT_IMAGE_UPLOAD_ERROR_MESSAGES = new Map([
+  ['Image too large.', '图片不能超过 10 MB。'],
+  ['Unable to read the uploaded image.', '无法读取上传的图片。'],
+  ['Unable to save the uploaded image.', '图片保存失败，请稍后重试。'],
+  ['UPLOAD_BANNED', '您已被限制上传图片。'],
+  [
+    'Unsupported image format. Upload a JPEG, PNG, GIF, WebP, BMP, or TIFF.',
+    '不支持的图片格式。请选择 JPEG、PNG、GIF、WebP、HEIC、HEIF、BMP 或 TIFF 图片。',
+  ],
+  [
+    'Unsupported image format. Upload a JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC, or HEIF.',
+    '不支持的图片格式。请选择 JPEG、PNG、GIF、WebP、HEIC、HEIF、BMP 或 TIFF 图片。',
+  ],
+  ['The uploaded file is not a valid supported image.', '图片文件无效或格式不受支持。'],
+  ['Image dimensions are too large.', '图片尺寸过大。'],
+  ['Image dimensions must be larger than 10 pixels.', '图片尺寸过小，宽高需大于 10 像素。'],
+  ['Image aspect ratio must not exceed 200:1.', '图片宽高比不能超过 200:1。'],
+]);
+
+function isSupportedChatImageFile(file) {
+  const mimeType = (file.type || '').toLowerCase();
+  if (SUPPORTED_CHAT_IMAGE_MIME_TYPES.has(mimeType)) {
+    return true;
+  }
+  // iOS sometimes hands over HEIC/HEIF (or other images) with an empty or
+  // generic MIME type, so fall back to the filename extension.
+  if (!mimeType || mimeType === 'application/octet-stream') {
+    return SUPPORTED_CHAT_IMAGE_FILE_EXTENSIONS.test(file.name || '');
+  }
+  return false;
+}
+
+function isGifChatImageFile(file) {
+  const mimeType = (file.type || '').toLowerCase();
+  return mimeType === 'image/gif' || GIF_FILE_EXTENSION.test(file.name || '');
+}
+
+function dataTransferHasFiles(dataTransfer) {
+  if (!dataTransfer) return false;
+  const { types } = dataTransfer;
+  if (types) {
+    for (const type of Array.from(types)) {
+      if (type === 'Files' || type === 'application/x-moz-file') {
+        return true;
+      }
+    }
+  }
+  if (dataTransfer.items) {
+    for (const item of Array.from(dataTransfer.items)) {
+      if (item.kind === 'file') {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function getClipboardImageFiles(clipboardData) {
+  if (!clipboardData) return [];
+  const files = [];
+  const seen = new Set();
+  const addFile = (file) => {
+    if (!file || seen.has(file)) return;
+    const mimeType = (file.type || '').toLowerCase();
+    if (mimeType.startsWith('image/') || isSupportedChatImageFile(file)) {
+      seen.add(file);
+      files.push(file);
+    }
+  };
+  for (const item of Array.from(clipboardData.items || [])) {
+    if (item.kind === 'file') {
+      addFile(item.getAsFile());
+    }
+  }
+  if (files.length === 0) {
+    for (const file of Array.from(clipboardData.files || [])) {
+      addFile(file);
+    }
+  }
+  return files;
+}
+
+function localizedChatImageUploadError(message) {
+  const key = typeof message === 'string' ? message.trim() : '';
+  if (CHAT_IMAGE_UPLOAD_ERROR_MESSAGES.has(key)) {
+    return CHAT_IMAGE_UPLOAD_ERROR_MESSAGES.get(key);
+  }
+  const statusMatch = /^Request failed with (\d+)$/.exec(key);
+  if (statusMatch) {
+    return `请求失败（${statusMatch[1]}）`;
+  }
+  if (/[\u4e00-\u9fff]/.test(key)) {
+    return key;
+  }
+  return '请稍后重试。';
+}
 
 // Bars the recording waveform shows: the most recent samples, one per bar. The
 // sheet sizes the slot from this count (`.chat-composer-wave` in ChatInputBar.css).
@@ -100,12 +208,14 @@ const ChatInputBar = React.memo(function ChatInputBar({
   const { isStreaming, sending } = useChatRuntimeValue(chatState, 'sendStatus');
   const [input, setInputState] = useState('');
   const [imageAttachments, setImageAttachments] = useState([]);
+  const [isFileDragActive, setIsFileDragActive] = useState(false);
   const localInputRef = useRef(input);
   const activeDraftKeyRef = useRef(null);
   const textareaRef = useRef(null);
   const imageInputRef = useRef(null);
   const imagePreviewUrlsRef = useRef(new Set());
   const imageUploadControllersRef = useRef(new Set());
+  const dragEntryDepthRef = useRef(0);
   const setInput = useCallback((nextInput) => {
     const nextValue = typeof nextInput === 'function' ? nextInput(localInputRef.current) : nextInput;
     const value = typeof nextValue === 'string' ? nextValue : '';
@@ -136,6 +246,9 @@ const ChatInputBar = React.memo(function ChatInputBar({
     inlinePaddingRight,
   });
   const creditLocked = isCreditLocked(creditLimits);
+  const imageUploadDisabled = sending || creditLocked;
+  const imageUploadDisabledRef = useRef(imageUploadDisabled);
+  imageUploadDisabledRef.current = imageUploadDisabled;
   // Dev-only UI preview: append ?preview=credit-locked (or -pro-broke) to the chat URL.
   const previewCreditLock = import.meta.env.DEV
     ? new URLSearchParams(window.location.search).get('preview') || ''
@@ -260,13 +373,18 @@ const ChatInputBar = React.memo(function ChatInputBar({
     }
   };
 
-  const handleImageFilesSelected = async (event) => {
-    const files = Array.from(event.target.files || []);
-    event.target.value = '';
+  const addChatImageFiles = useCallback(async (rawFiles, { source = 'picker' } = {}) => {
+    const files = Array.from(rawFiles || []);
+    if (files.length === 0) return;
+    if (imageUploadDisabledRef.current) {
+      toast.show('当前无法添加图片，请稍后再试。', { type: 'warning' });
+      return;
+    }
 
+    let feedbackShown = false;
     for (const file of files) {
-      if (!SUPPORTED_CHAT_IMAGE_MIME_TYPES.has(file.type)) {
-        toast.show('请选择 JPEG、PNG、GIF、WebP、BMP 或 TIFF 图片。', { type: 'error' });
+      if (!isSupportedChatImageFile(file)) {
+        toast.show(SUPPORTED_CHAT_IMAGE_HINT, { type: 'error' });
         continue;
       }
       if (file.size > MAX_CHAT_IMAGE_FILE_BYTES) {
@@ -274,10 +392,36 @@ const ChatInputBar = React.memo(function ChatInputBar({
         continue;
       }
 
+      if (!feedbackShown && source === 'paste') {
+        toast.show('已从剪贴板添加图片。', { type: 'success', duration: 3000 });
+        feedbackShown = true;
+      } else if (!feedbackShown && source === 'drop') {
+        toast.show('已添加拖入的图片。', { type: 'success', duration: 3000 });
+        feedbackShown = true;
+      }
+
+      // Re-encode photos to JPEG in the browser: HEIC/HEIF from iPhone cameras
+      // would otherwise be rejected, and downscaling shrinks mobile uploads.
+      // GIFs are sent untouched so their animation is preserved.
+      let uploadFile = file;
+      if (!isGifChatImageFile(file)) {
+        try {
+          uploadFile = await convertImageToJpeg(file);
+        } catch {
+          // Browsers that cannot decode this file (e.g. HEIC outside Safari)
+          // upload the original bytes; the backend can decode HEIC/HEIF.
+          uploadFile = file;
+        }
+      }
+      if (uploadFile.size > MAX_CHAT_IMAGE_FILE_BYTES) {
+        toast.show('图片不能超过 10 MB。', { type: 'error' });
+        continue;
+      }
+
       const attachment = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         name: file.name,
-        previewUrl: URL.createObjectURL(file),
+        previewUrl: URL.createObjectURL(uploadFile),
         status: 'uploading',
         imageId: null,
         imageUrl: null,
@@ -289,7 +433,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
       imageUploadControllersRef.current.add(controller);
       try {
         const formData = new FormData();
-        formData.append('image', file);
+        formData.append('image', uploadFile);
         const result = await fetchJson('/api/chat/images', {
           token: sessionToken,
           signal: controller.signal,
@@ -309,13 +453,103 @@ const ChatInputBar = React.memo(function ChatInputBar({
           setImageAttachments((previous) => previous.map((item) => (
             item.id === attachment.id ? { ...item, status: 'failed' } : item
           )));
-          toast.show(`图片上传失败: ${error.message}`, { type: 'error' });
+          toast.show(`图片上传失败: ${localizedChatImageUploadError(error.message)}`, { type: 'error' });
         }
       } finally {
         imageUploadControllersRef.current.delete(controller);
       }
     }
+  }, [sessionToken, toast]);
+
+  const handleImageFilesSelected = (event) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    void addChatImageFiles(files, { source: 'picker' });
   };
+
+  useEffect(() => {
+    const resetDragState = () => {
+      dragEntryDepthRef.current = 0;
+      setIsFileDragActive(false);
+    };
+
+    const handleDragEnter = (event) => {
+      if (!dataTransferHasFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      dragEntryDepthRef.current += 1;
+      setIsFileDragActive(true);
+    };
+
+    const handleDragOver = (event) => {
+      if (!dataTransferHasFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'copy';
+      }
+    };
+
+    const handleDragLeave = (event) => {
+      if (dragEntryDepthRef.current === 0) return;
+      if (
+        event.clientX <= 0
+        || event.clientY <= 0
+        || event.clientX >= window.innerWidth
+        || event.clientY >= window.innerHeight
+      ) {
+        resetDragState();
+        return;
+      }
+      dragEntryDepthRef.current = Math.max(0, dragEntryDepthRef.current - 1);
+      if (dragEntryDepthRef.current === 0) {
+        setIsFileDragActive(false);
+      }
+    };
+
+    const handleDrop = (event) => {
+      if (!dataTransferHasFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      resetDragState();
+      const files = Array.from(event.dataTransfer?.files || []);
+      if (files.length === 0) return;
+      void addChatImageFiles(files, { source: 'drop' });
+    };
+
+    window.addEventListener('dragenter', handleDragEnter);
+    window.addEventListener('dragover', handleDragOver);
+    window.addEventListener('dragleave', handleDragLeave);
+    window.addEventListener('drop', handleDrop);
+    window.addEventListener('dragend', resetDragState);
+    window.addEventListener('blur', resetDragState);
+    return () => {
+      window.removeEventListener('dragenter', handleDragEnter);
+      window.removeEventListener('dragover', handleDragOver);
+      window.removeEventListener('dragleave', handleDragLeave);
+      window.removeEventListener('drop', handleDrop);
+      window.removeEventListener('dragend', resetDragState);
+      window.removeEventListener('blur', resetDragState);
+    };
+  }, [addChatImageFiles]);
+
+  useEffect(() => {
+    const handlePaste = (event) => {
+      const files = getClipboardImageFiles(event.clipboardData);
+      if (files.length === 0) return;
+      const target = event.target;
+      if (target instanceof Element && target !== textareaRef.current) {
+        if (target.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')) {
+          return;
+        }
+        if (target.closest('.modal, [role="dialog"], [aria-modal="true"]')) {
+          return;
+        }
+      }
+      event.preventDefault();
+      void addChatImageFiles(files, { source: 'paste' });
+    };
+
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [addChatImageFiles]);
 
   const removeImageAttachment = (attachmentId) => {
     setImageAttachments((previous) => previous.filter((item) => item.id !== attachmentId));
@@ -329,7 +563,8 @@ const ChatInputBar = React.memo(function ChatInputBar({
   };
 
   return (
-    /* Input Area (no form) */
+    <>
+    {/* Input Area (no form) */}
     <form
       onSubmit={handleSubmit}
       style={{
@@ -368,7 +603,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
               wraps, the buttons drop to a quiet tool row below it, inside the
               same border with no divider between the layers. */}
           <div
-            className={`chat-composer${isMultiline ? ' chat-composer--multiline' : ''}`}
+            className={`chat-composer${isMultiline ? ' chat-composer--multiline' : ''}${isFileDragActive ? (imageUploadDisabled ? ' chat-composer--drag-blocked' : ' chat-composer--drag-over') : ''}`}
             style={{ flex: 1, minWidth: 0 }}
           >
             {imageAttachments.length > 0 && (
@@ -446,7 +681,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
                 type="button"
                 className="chat-composer-image-button"
                 onClick={() => imageInputRef.current?.click()}
-                disabled={sending || creditLocked}
+                disabled={imageUploadDisabled}
                 title="添加图片"
                 aria-label="添加图片"
               >
@@ -455,7 +690,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
               <input
                 ref={imageInputRef}
                 type="file"
-                accept="image/bmp,image/gif,image/jpeg,image/png,image/tiff,image/webp"
+                accept={CHAT_IMAGE_ACCEPT}
                 multiple
                 onChange={handleImageFilesSelected}
                 aria-label="添加图片"
@@ -484,6 +719,27 @@ const ChatInputBar = React.memo(function ChatInputBar({
         </div>
       </div>
     </form>
+    {isFileDragActive && typeof document !== 'undefined' && createPortal(
+      <div
+        className={`chat-image-drop-overlay${imageUploadDisabled ? ' chat-image-drop-overlay--blocked' : ''}`}
+        role="status"
+        aria-live="polite"
+      >
+        <div className="chat-image-drop-card">
+          <span className="chat-image-drop-icon" aria-hidden="true">
+            <i className={`bi ${imageUploadDisabled ? 'bi-lock' : 'bi-image'}`}></i>
+          </span>
+          <div className="chat-image-drop-title">
+            {imageUploadDisabled ? '当前无法添加图片' : '松开放置图片'}
+          </div>
+          <div className="chat-image-drop-hint">
+            {imageUploadDisabled ? '请稍后再试。' : CHAT_IMAGE_DROP_HINT}
+          </div>
+        </div>
+      </div>,
+      document.body,
+    )}
+    </>
   );
 });
 

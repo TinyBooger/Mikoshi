@@ -13,6 +13,17 @@
   border-color: #18191a;
 }
 
+.chat-composer.chat-composer--drag-over {
+  border-color: #7053b5;
+  background: #faf8ff;
+  box-shadow: 0 0 0 3px rgba(112, 83, 181, 0.16);
+}
+
+.chat-composer.chat-composer--drag-blocked {
+  border-color: #b42332;
+  background: #fff6f6;
+}
+
 .chat-composer-input {
   width: 100%;
   border: none;
@@ -200,5 +211,126 @@
 @media (prefers-reduced-motion: reduce) {
   .chat-composer-wave span {
     transition: none;
+  }
+}
+
+/* Full-viewport drop target shown while files are dragged over the chat.
+   Rendered in a portal above dialogs but below toasts (200000). */
+.chat-image-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 150000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: max(1.25rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) max(1.25rem, env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px));
+  background: rgba(37, 28, 58, 0.42);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  pointer-events: none;
+  animation: chat-image-drop-overlay-in 0.12s ease-out;
+}
+
+.chat-image-drop-card {
+  display: flex;
+  width: min(420px, 100%);
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  box-sizing: border-box;
+  padding: 2rem 1.5rem;
+  border: 2px dashed rgba(112, 83, 181, 0.65);
+  border-radius: 1.5rem;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 24px 60px rgba(36, 22, 66, 0.28);
+  color: #37313f;
+  text-align: center;
+  animation: chat-image-drop-card-in 0.14s ease-out;
+}
+
+.chat-image-drop-icon {
+  display: flex;
+  width: 58px;
+  height: 58px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(243, 238, 249, 0.98) 0%, rgba(235, 229, 241, 0.94) 100%);
+  color: #7053b5;
+  font-size: 26px;
+}
+
+.chat-image-drop-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.chat-image-drop-hint {
+  color: #777181;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.chat-image-drop-overlay--blocked {
+  background: rgba(40, 20, 24, 0.42);
+}
+
+.chat-image-drop-overlay--blocked .chat-image-drop-card {
+  border-color: rgba(180, 35, 50, 0.55);
+}
+
+.chat-image-drop-overlay--blocked .chat-image-drop-icon {
+  background: #fee2e2;
+  color: #b42332;
+}
+
+.chat-image-drop-overlay--blocked .chat-image-drop-title {
+  color: #8a1c28;
+}
+
+@keyframes chat-image-drop-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes chat-image-drop-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 640px) {
+  .chat-image-drop-card {
+    gap: 0.5rem;
+    padding: 1.5rem 1.1rem;
+    border-radius: 1.25rem;
+  }
+
+  .chat-image-drop-icon {
+    width: 52px;
+    height: 52px;
+    font-size: 23px;
+  }
+
+  .chat-image-drop-title {
+    font-size: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-image-drop-overlay,
+  .chat-image-drop-card {
+    animation: none;
   }
 }

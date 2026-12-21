@@ -132,6 +132,90 @@ export async function getCroppedImg(imageSrc, pixelCrop, rotation = 0, options =
   return { blob, dataUrl, mime: blob.type, srcMime };
 }
 
+export const CHAT_IMAGE_JPEG_MAX_SIDE = 2048;
+export const CHAT_IMAGE_JPEG_QUALITY = 0.85;
+
+async function loadImageElement(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.addEventListener('load', () => resolve(image));
+    image.addEventListener('error', () => reject(new Error('Image could not be decoded.')));
+    image.src = url;
+  });
+}
+
+async function decodeImageFile(file) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        release: () => bitmap.close?.(),
+      };
+    } catch {
+      // Fall back to an <img> element below; some browsers cannot decode HEIC
+      // with createImageBitmap even when they can display it.
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await loadImageElement(objectUrl);
+    return {
+      source: image,
+      width: image.naturalWidth || image.width,
+      height: image.naturalHeight || image.height,
+      release: () => URL.revokeObjectURL(objectUrl),
+    };
+  } catch (error) {
+    URL.revokeObjectURL(objectUrl);
+    throw error;
+  }
+}
+
+// Re-encode a selected image (including HEIC/HEIF from iPhone cameras) to a
+// downscaled JPEG so it uploads reliably and shrinks mobile payloads.
+export async function convertImageToJpeg(
+  file,
+  { maxSide = CHAT_IMAGE_JPEG_MAX_SIDE, quality = CHAT_IMAGE_JPEG_QUALITY } = {},
+) {
+  const decoded = await decodeImageFile(file);
+  try {
+    const { source, width, height } = decoded;
+    if (!width || !height) {
+      throw new Error('Image has no dimensions.');
+    }
+    const scale = Math.min(1, maxSide / Math.max(width, height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) {
+      throw new Error('Canvas 2D context is unavailable.');
+    }
+    // JPEG has no alpha channel; flatten transparent pixels onto white like
+    // the server-side normalizer does.
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => {
+      canvas.toBlob(resolve, 'image/jpeg', quality);
+    });
+    if (!blob) {
+      throw new Error('Image could not be encoded as JPEG.');
+    }
+    const baseName = (file.name || 'image').replace(/\.[^./\\]*$/, '') || 'image';
+    return new File([blob], `${baseName}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: Date.now(),
+    });
+  } finally {
+    decoded.release();
+  }
+}
+
 export function fileNameWithExt(originalName, desiredMime, fallback = 'image/png') {
   const mime = desiredMime || fallback;
   const ext = mime === 'image/jpeg' ? '.jpg' : mime === 'image/webp' ? '.webp' : '.png';

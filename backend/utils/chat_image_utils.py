@@ -7,10 +7,46 @@ import warnings
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+try:
+    from pillow_heif import register_heif_opener
+except ImportError:  # pillow-heif is optional at import time; HEIC needs it.
+    register_heif_opener = None
+
+if register_heif_opener is not None:
+    # Register once at startup so Pillow can decode HEIC/HEIF (iPhone default).
+    register_heif_opener()
+
+try:
+    from pillow_heif import HeifError
+except ImportError:
+    HeifError = None
+
 
 MAX_CHAT_IMAGE_EDGE = 2048
 MAX_CHAT_IMAGE_PIXELS = 40_000_000
-SUPPORTED_CHAT_IMAGE_FORMATS = {"BMP", "GIF", "JPEG", "PNG", "TIFF", "WEBP"}
+BASE_CHAT_IMAGE_FORMATS = frozenset({"BMP", "GIF", "JPEG", "PNG", "TIFF", "WEBP"})
+HEIF_CHAT_IMAGE_FORMATS = (
+    frozenset({"HEIC", "HEIF"}) if register_heif_opener is not None else frozenset()
+)
+SUPPORTED_CHAT_IMAGE_FORMATS = BASE_CHAT_IMAGE_FORMATS | HEIF_CHAT_IMAGE_FORMATS
+UNSUPPORTED_CHAT_IMAGE_MESSAGE = (
+    "Unsupported image format. Upload a JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC, or HEIF."
+    if HEIF_CHAT_IMAGE_FORMATS
+    else "Unsupported image format. Upload a JPEG, PNG, GIF, WebP, BMP, or TIFF."
+)
+
+_IMAGE_DECODE_ERRORS = (
+    EOFError,
+    Image.DecompressionBombError,
+    Image.DecompressionBombWarning,
+    OSError,
+    SyntaxError,
+    UnidentifiedImageError,
+    ValueError,
+)
+if HeifError is not None:
+    _IMAGE_DECODE_ERRORS += (HeifError,)
+
 CHAT_IMAGE_DIRECTORY = os.path.join(
     os.path.dirname(os.path.dirname(__file__)),
     "static",
@@ -33,9 +69,7 @@ def normalize_chat_image(image_bytes: bytes) -> bytes:
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(BytesIO(image_bytes)) as source:
                 if source.format not in SUPPORTED_CHAT_IMAGE_FORMATS:
-                    raise InvalidChatImageError(
-                        "Unsupported image format. Upload a JPEG, PNG, GIF, WebP, BMP, or TIFF."
-                    )
+                    raise InvalidChatImageError(UNSUPPORTED_CHAT_IMAGE_MESSAGE)
                 source.verify()
 
             with Image.open(BytesIO(image_bytes)) as source:
@@ -64,15 +98,7 @@ def normalize_chat_image(image_bytes: bytes) -> bytes:
                 return output.getvalue()
     except InvalidChatImageError:
         raise
-    except (
-        EOFError,
-        Image.DecompressionBombError,
-        Image.DecompressionBombWarning,
-        OSError,
-        SyntaxError,
-        UnidentifiedImageError,
-        ValueError,
-    ) as exc:
+    except _IMAGE_DECODE_ERRORS as exc:
         raise InvalidChatImageError("The uploaded file is not a valid supported image.") from exc
 
 
