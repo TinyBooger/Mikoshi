@@ -961,7 +961,7 @@ async def chat(request: Request, current_user: User = Depends(get_current_user),
             return JSONResponse(
                 content={
                     "error": "VISION_NOT_SUPPORTED",
-                    "message": "该模型不支持图像输入，请选择支持图像的模型。",
+                    "message": "该模型不支持图像输入，请选择支持图像的模型。(deepseek-v4-flash, qwen-3.7-plus, qwen-3.7-flash)",
                 },
                 status_code=400,
             )
