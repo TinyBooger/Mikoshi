@@ -350,6 +350,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (sending || creditLocked) return;
     if (imageAttachments.some((attachment) => attachment.status === 'uploading')) {
       toast.show('请等待图片上传完成后再发送。', { type: 'warning' });
       return;
@@ -359,18 +360,19 @@ const ChatInputBar = React.memo(function ChatInputBar({
       return;
     }
     await stopVoiceInput();
-    const imageIds = imageAttachments
-      .filter((attachment) => attachment.status === 'uploaded')
-      .map((attachment) => attachment.imageId);
-    const imageUrls = imageAttachments
-      .filter((attachment) => attachment.status === 'uploaded')
-      .map((attachment) => attachment.imageUrl);
-    const sent = await onSend(event, imageIds, imageUrls);
-    if (sent) {
+    const uploadedAttachments = imageAttachments.filter((attachment) => attachment.status === 'uploaded');
+    const imageIds = uploadedAttachments.map((attachment) => attachment.imageId);
+    const imageUrls = uploadedAttachments.map((attachment) => attachment.imageUrl);
+    // Clear previews as soon as the send is dispatched rather than waiting for
+    // onSend, which resolves only when the reply stream finishes. Images are
+    // not put back if the request fails: the user can re-upload them, which is
+    // simpler and safer than holding on to revoked preview URLs.
+    if (uploadedAttachments.length > 0) {
       setImageAttachments((previous) => previous.filter(
-        (attachment) => !imageIds.includes(attachment.imageId),
+        (attachment) => !uploadedAttachments.some((submitted) => submitted.id === attachment.id),
       ));
     }
+    await onSend(event, imageIds, imageUrls);
   };
 
   const addChatImageFiles = useCallback(async (rawFiles, { source = 'picker' } = {}) => {
