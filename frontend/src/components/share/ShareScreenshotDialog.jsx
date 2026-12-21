@@ -144,7 +144,13 @@ export default function ShareScreenshotDialog({
       background?.id || '',
       background?.imageUrl || '',
       // `created_at` is part of the card: it decides the time dividers.
-      capturePayload.lines.map((line) => [line.id, line.avatar || '', line.created_at || '', line.text]),
+      capturePayload.lines.map((line) => [
+        line.id,
+        line.avatar || '',
+        line.created_at || '',
+        line.text,
+        line.images || [],
+      ]),
     ]),
     [template, background, capturePayload],
   );

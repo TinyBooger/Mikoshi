@@ -113,9 +113,16 @@ export function buildSharePayload({ character, scene, persona, userData, message
   const subtitle = scene ? (scene.intro || '') : (character?.tagline || '');
 
   const lines = (Array.isArray(messages) ? messages : [])
-    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
     .map((m, index) => {
       const isUser = m.role === 'user';
+      const content = typeof m.content === 'string' ? m.content : '';
+      // Chat bubbles only attach images to user messages; mirror that here so
+      // the card shows the same thumbnails above the text.
+      const images = isUser && Array.isArray(m.image_urls)
+        ? m.image_urls.map(resolveMediaUrl).filter(Boolean)
+        : [];
+      const preview = stripMarkdownForShare(content).replace(/\s+/g, ' ').trim();
       return {
         id: m.message_id || `line-${index}`,
         role: m.role,
@@ -123,19 +130,23 @@ export function buildSharePayload({ character, scene, persona, userData, message
         avatar: isUser ? personaAvatar : characterAvatar,
         // The raw Markdown body, untouched. The card renders it through the
         // chat's own pipeline so the screenshot matches the conversation.
-        text: m.content,
+        text: content,
+        images,
         // Send time, used for the card's time dividers. Absent on messages the
         // backend could not vouch for, which is why the card must tolerate it
         // being null (see `buildTranscriptDividers`).
         created_at: m.created_at || null,
         // One-line plain-text label for the picker in the dialog. Whitespace is
         // collapsed because the picker truncates rather than wraps.
-        preview: stripMarkdownForShare(m.content).replace(/\s+/g, ' ').trim(),
+        preview: images.length > 0
+          ? (preview ? `[图片] ${preview}` : '[图片]')
+          : preview,
       };
     })
     // Filtered on `preview` rather than `text`: a message whose body is nothing
     // but Markdown syntax renders to an empty card row even though it has a
-    // non-empty `text`, which is exactly what this drop is for.
+    // non-empty `text`, which is exactly what this drop is for. Image-only
+    // messages keep a non-empty preview and stay shareable.
     .filter((line) => line.preview.length > 0);
 
   return {

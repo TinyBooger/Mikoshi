@@ -134,8 +134,54 @@ function ShareTimeDivider({ label, background }) {
   );
 }
 
+// Mirrors the chat bubble's thumbnails (max-height 160px in a 16px message,
+// radius 10px, thin border), scaled up for the 1080px card's larger type.
+const MESSAGE_IMAGE_MAX_HEIGHT = 300;
+const MESSAGE_IMAGE_RADIUS = 20;
+
+/**
+ * Image attachments laid out like the chat's pre-expand thumbnail strip:
+ * wrapped in a row, each image keeping its own ratio up to a capped height.
+ * Also used for image-only messages, where there is no markdown below.
+ */
+function ShareMessageImages({ images, hasText }) {
+  if (!Array.isArray(images) || images.length === 0) return null;
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 16,
+        marginBottom: hasText ? 16 : 0,
+        maxWidth: '100%',
+      }}
+    >
+      {images.map((src, index) => (
+        <img
+          key={`${src}-${index}`}
+          data-share-image="1"
+          src={src}
+          alt=""
+          style={{
+            display: 'block',
+            width: 'auto',
+            height: 'auto',
+            maxWidth: '100%',
+            maxHeight: MESSAGE_IMAGE_MAX_HEIGHT,
+            objectFit: 'contain',
+            borderRadius: MESSAGE_IMAGE_RADIUS,
+            border: '2px solid rgba(127, 127, 127, 0.18)',
+            boxSizing: 'border-box',
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
 function ShareMessageMinimal({ line, background }) {
   const isUser = line.role === 'user';
+  const hasText = typeof line.text === 'string' && line.text.trim().length > 0;
   return (
     <div
       style={{
@@ -180,7 +226,10 @@ function ShareMessageMinimal({ line, background }) {
             wordBreak: 'break-word',
           }}
         >
-          <MarkdownMessage content={line.text} role={line.role} className="share-markdown" />
+          <ShareMessageImages images={line.images} hasText={hasText} />
+          {hasText ? (
+            <MarkdownMessage content={line.text} role={line.role} className="share-markdown" />
+          ) : null}
         </div>
       </div>
     </div>
@@ -189,6 +238,7 @@ function ShareMessageMinimal({ line, background }) {
 
 function ShareMessageBubble({ line, background }) {
   const isUser = line.role === 'user';
+  const hasText = typeof line.text === 'string' && line.text.trim().length > 0;
   return (
     <div
       style={{
@@ -236,7 +286,10 @@ function ShareMessageBubble({ line, background }) {
             boxShadow: '0 12px 28px rgba(35, 22, 70, 0.16)',
           }}
         >
-          <MarkdownMessage content={line.text} role={line.role} className="share-markdown" />
+          <ShareMessageImages images={line.images} hasText={hasText} />
+          {hasText ? (
+            <MarkdownMessage content={line.text} role={line.role} className="share-markdown" />
+          ) : null}
         </div>
       </div>
     </div>
