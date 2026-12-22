@@ -113,6 +113,8 @@ export const DEFAULT_ADVANCED_CHAT_CONFIG = {
   interface_preference: 'bubbles',
   // Prompt-only local-time marker. On by default; Pro users can turn it off.
   time_awareness: true,
+  // Persisted selection is a preset/character id; uploaded images are session-only.
+  wallpaper: 'none',
 };
 
 // Sentinel used to indicate a character should have an improvising greeting

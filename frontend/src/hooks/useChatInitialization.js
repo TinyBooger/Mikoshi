@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { normalizeChatEntry, ensureMessageIds, generateMessageId, createLocalMessageTimestamp } from '../utils/chatHelpers';
 import { SPECIAL_IMPROVISING_GREETING, DEFAULT_ADVANCED_CHAT_CONFIG } from '../utils/chatPageConstants';
 import { applyCharacterPlaceholders } from '../utils/characterPlaceholders';
+import { resolveConfigWallpaperId } from '../utils/chatMessages';
 
 /**
  * Chat lifecycle controller: route/entry handling, greeting generation, history
@@ -276,8 +277,9 @@ export function useChatInitialization({
             .then(data => {
               character = data;
               setSelectedCharacter(data);
-              setAdvancedChatConfig(normalizeAdvancedChatConfig(data));
-              applyCharacterBackground(data.background, data);
+              const defaultConfig = normalizeAdvancedChatConfig(data);
+              setAdvancedChatConfig(defaultConfig);
+              applyCharacterBackground(data.background, data, defaultConfig.wallpaper);
               setLikes(data.likes || 0);
               // Fetch user's per-character config delta and merge on top of defaults
               return fetch(`${window.API_BASE_URL}/api/user-character-config/${characterId}`, {
@@ -287,16 +289,16 @@ export function useChatInitialization({
                 // Drop the retired context_window_tier key from historical deltas.
                 delete delta.context_window_tier;
                 if (Object.keys(delta).length > 0) {
-                  setAdvancedChatConfig(prev => {
-                    const merged = { ...prev };
-                    // A stored `null` is a real choice: "use the model's default".
-                    // Only an absent/undefined key falls back to the character's
-                    // value, otherwise a cleared parameter could never stay cleared.
-                    for (const [key, value] of Object.entries(delta)) {
-                      if (value !== undefined) merged[key] = value;
-                    }
-                    return merged;
-                  });
+                  const merged = { ...defaultConfig };
+                  // A stored `null` is a real choice: "use the model's default".
+                  // Only an absent/undefined key falls back to the character's
+                  // value, otherwise a cleared parameter could never stay cleared.
+                  for (const [key, value] of Object.entries(delta)) {
+                    if (value !== undefined) merged[key] = value;
+                  }
+                  merged.wallpaper = resolveConfigWallpaperId(merged.wallpaper, data.background, data);
+                  setAdvancedChatConfig(merged);
+                  applyCharacterBackground(data.background, data, merged.wallpaper);
                 }
                 return data;
               }).catch(() => data);
@@ -311,12 +313,13 @@ export function useChatInitialization({
       } else {
         if (selectedCharacter?.id) {
           character = selectedCharacter;
-          setAdvancedChatConfig(normalizeAdvancedChatConfig(selectedCharacter));
-          applyCharacterBackground(selectedCharacter?.background, selectedCharacter);
+          const defaultConfig = normalizeAdvancedChatConfig(selectedCharacter);
+          setAdvancedChatConfig(defaultConfig);
+          applyCharacterBackground(selectedCharacter?.background, selectedCharacter, defaultConfig.wallpaper);
         } else {
           setSelectedCharacter(null);
-          setAdvancedChatConfig(DEFAULT_ADVANCED_CHAT_CONFIG);
-          applyCharacterBackground(null, null);
+          setAdvancedChatConfig({ ...DEFAULT_ADVANCED_CHAT_CONFIG });
+          applyCharacterBackground(null, null, DEFAULT_ADVANCED_CHAT_CONFIG.wallpaper);
         }
       }
 
@@ -592,6 +595,17 @@ export function useChatInitialization({
 
       await Promise.all(promises);
 
+      const defaults = normalizeAdvancedChatConfig(character);
+      // Apply the character's default wallpaper immediately so the previous
+      // chat's background never leaks while the saved override is fetched.
+      applyCharacterBackground(character?.background, character, defaults.wallpaper);
+
+      // Apply the saved override and its wallpaper together once loaded.
+      const applyLoadedConfig = (config) => {
+        setAdvancedChatConfig(config);
+        applyCharacterBackground(character?.background, character, config.wallpaper);
+      };
+
       // Load character defaults + user delta in one atomic state update
       // (avoid the intermediate render with character defaults that
       //  would overwrite the correct config set by fetchInitialData)
@@ -599,7 +613,6 @@ export function useChatInitialization({
         fetch(`${window.API_BASE_URL}/api/user-character-config/${character.id}`, {
           headers: { 'Authorization': sessionToken }
         }).then(res => res.ok ? res.json() : null).then(data => {
-          const defaults = normalizeAdvancedChatConfig(character);
           const delta = data?.config || {};
           // Drop the retired context_window_tier key from historical deltas.
           delete delta.context_window_tier;
@@ -608,14 +621,14 @@ export function useChatInitialization({
           for (const [key, value] of Object.entries(delta)) {
             if (value !== undefined) merged[key] = value;
           }
-          setAdvancedChatConfig(merged);
+          merged.wallpaper = resolveConfigWallpaperId(merged.wallpaper, character?.background, character);
+          applyLoadedConfig(merged);
         }).catch(() => {
-          setAdvancedChatConfig(normalizeAdvancedChatConfig(character));
+          setAdvancedChatConfig(defaults);
         });
       } else {
-        setAdvancedChatConfig(normalizeAdvancedChatConfig(character));
+        setAdvancedChatConfig(defaults);
       }
-      applyCharacterBackground(character?.background, character);
 
       // Refresh liked status for the loaded entities
       const likeParams = [];

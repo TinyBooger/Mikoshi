@@ -111,6 +111,7 @@ class UserCharacterConfigIn(BaseModel):
     frequency_penalty: Optional[float] = None
     interface_preference: Optional[str] = None
     time_awareness: Optional[bool] = None
+    wallpaper: Optional[str] = None
 
 
 class UserCharacterConfigOut(BaseModel):

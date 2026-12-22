@@ -236,9 +236,21 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
   }, [selectedCharacter?.id]);
   const isDirty =
     JSON.stringify(advancedChatConfig) !== JSON.stringify(lastSavedConfig);
+  const persistConfigSnapshot = (configSnapshot) => {
+    setLastSavedConfig(JSON.parse(JSON.stringify(configSnapshot)));
+    onSaveAdvancedChatConfig?.(configSnapshot);
+  };
   const handleSaveWithDirty = () => {
-    setLastSavedConfig(JSON.parse(JSON.stringify(advancedChatConfig)));
-    onSaveAdvancedChatConfig();
+    persistConfigSnapshot(advancedChatConfig);
+  };
+  // Wallpaper picks auto-save immediately, like pressing 保存. The parent
+  // returns the resulting config snapshot so the save sends the new wallpaper
+  // and this component can update its dirty baseline.
+  const applyWallpaperSelection = (nextWallpaper, { autoSave = true } = {}) => {
+    const nextConfig = onSetWallpaper?.(nextWallpaper);
+    if (!nextConfig || !autoSave || !selectedCharacter) return;
+    if (JSON.stringify(nextConfig) === JSON.stringify(lastSavedConfig)) return;
+    persistConfigSnapshot(nextConfig);
   };
   const selectedTokenTiers = getTokenTiers(advancedChatConfig?.model || 'deepseek-v4-flash');
   // Sliders for parameters the model ignores are hidden (see
@@ -829,14 +841,15 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
 
               const selectBackground = (option) => {
                 if (option.kind === 'preset') {
-                  onSetWallpaper?.({ id: option.id, url: null });
+                  applyWallpaperSelection({ id: option.id, url: null });
                 } else if (option.kind === 'character_upload' && option.url) {
-                  onSetWallpaper?.({ id: option.id, url: option.url });
+                  applyWallpaperSelection({ id: option.id, url: option.url });
                 } else if (option.kind === 'character_picture' && option.url) {
-                  onSetWallpaper?.({ id: option.id, url: option.url });
+                  applyWallpaperSelection({ id: option.id, url: option.url });
                 } else if (option.kind === 'custom_upload') {
                   if (wallpaper.id !== 'custom_upload') {
-                    onSetWallpaper?.({ id: 'custom_upload', url: null });
+                    // Only opens the picker; auto-save once a file is chosen.
+                    applyWallpaperSelection({ id: 'custom_upload', url: null }, { autoSave: false });
                   }
                   wallpaperUploadInputRef.current?.click();
                 }
@@ -1013,7 +1026,7 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                       event.target.value = '';
                       if (file) {
                         const url = URL.createObjectURL(file);
-                        onSetWallpaper?.({ id: 'custom_upload', url });
+                        applyWallpaperSelection({ id: 'custom_upload', url });
                       }
                     }}
                   />
@@ -1041,7 +1054,7 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                     <img src={wallpaper.url} alt="背景" style={{ width: '100%', height: 80, objectFit: 'cover', display: 'block' }} />
                     <button
                       type="button"
-                      onClick={() => onSetWallpaper?.({ id: 'none', url: null })}
+                      onClick={() => applyWallpaperSelection({ id: 'none', url: null })}
                       style={{
                         position: 'absolute', top: 4, right: 4,
                         width: 20, height: 20, borderRadius: '50%',
@@ -1054,6 +1067,9 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
                     </button>
                   </div>
                 ) : <div style={{ fontSize: '0.72rem', color: '#6b7280', textAlign: 'center' }}>选择图片以应用自定义背景</div>}
+                <div style={{ fontSize: '0.68rem', color: '#9ca3af', textAlign: 'center', marginTop: 6 }}>
+                  仅当前会话有效，离开后恢复默认背景
+                </div>
               </div>
             )}
           </div>

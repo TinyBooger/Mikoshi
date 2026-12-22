@@ -31,7 +31,14 @@ import {
   clampOptionalInteger,
   isGenerationParamSet,
 } from '../utils/generationParams';
-import { getSelectedWallpaper } from '../utils/chatMessages';
+import {
+  getSelectedWallpaper,
+  getCharacterDefaultWallpaperId,
+  resolveConfigWallpaperId,
+  CUSTOM_UPLOAD_WALLPAPER_ID,
+  CHARACTER_UPLOAD_WALLPAPER_ID,
+  CHARACTER_PICTURE_WALLPAPER_ID,
+} from '../utils/chatMessages';
 import { getChatDraftStorageKeys } from '../utils/chatDraftStorage';
 import { toChatHistoryMetadata } from '../utils/chatHistoryMetadata';
 import { selectChatHistoryForMode } from '../utils/chatHistorySelection';
@@ -157,26 +164,22 @@ export default function ChatPage() {
   const [selectedScene, setSelectedScene] = useState(null);
   const [selectedCharacter, setSelectedCharacter] = useState(null);
 
-  const applyCharacterBackground = (bgConfig, character) => {
+  const applyCharacterBackground = (bgConfig, character, configuredWallpaperId) => {
     setCharacterBackground(bgConfig || null);
-    // Always reset wallpaper first so a previous chat's background doesn't leak
-    // into a new chat that has no background configured.
-    setWallpaper({ id: 'none', url: null });
-    if (!bgConfig || bgConfig.type === 'none') return;
-    if (bgConfig.type === 'preset') {
-      if (bgConfig.preset_id && bgConfig.preset_id !== 'none') {
-        setWallpaper({ id: bgConfig.preset_id, url: null });
-      }
+    // Saved chat config wins; missing/invalid values (including session-only
+    // uploads) fall back to the character's creator background or plain.
+    const wallpaperId = resolveConfigWallpaperId(configuredWallpaperId, bgConfig, character);
+    const apiBase = window.API_BASE_URL.replace(/\/$/, '');
+    const toAssetUrl = (path) => `${apiBase}/${String(path).replace(/\\/g, '/').replace(/^\//, '')}`;
+    if (wallpaperId === CHARACTER_UPLOAD_WALLPAPER_ID && bgConfig?.url) {
+      setWallpaper({ id: wallpaperId, url: toAssetUrl(bgConfig.url) });
       return;
     }
-    if (bgConfig.type === 'upload' && bgConfig.url) {
-      setWallpaper({ id: 'character_upload', url: `${window.API_BASE_URL.replace(/\/$/, '')}/${String(bgConfig.url).replace(/\\/g, '/').replace(/^\//, '')}` });
-    } else if (bgConfig.type === 'character_picture') {
-      const charPic = character?.picture;
-      if (charPic) {
-        setWallpaper({ id: 'character_picture', url: `${window.API_BASE_URL.replace(/\/$/, '')}/${String(charPic).replace(/\\/g, '/').replace(/^\//, '')}` });
-      }
+    if (wallpaperId === CHARACTER_PICTURE_WALLPAPER_ID && character?.picture) {
+      setWallpaper({ id: wallpaperId, url: toAssetUrl(character.picture) });
+      return;
     }
+    setWallpaper({ id: wallpaperId, url: null });
   };
 
   const normalizeAdvancedChatConfig = (character) => {
@@ -198,9 +201,11 @@ export default function ChatPage() {
       // Defaults to on, so anything other than an explicit `false` (null from an
       // older API response, undefined from a stale draft) means enabled.
       time_awareness: character.time_awareness !== false,
+      wallpaper: getCharacterDefaultWallpaperId(character.background, character),
     };
   };
   const [advancedChatConfig, setAdvancedChatConfig] = useState(DEFAULT_ADVANCED_CHAT_CONFIG);
+  const configSaveQueueRef = useRef(Promise.resolve());
 
   const [characterModal, setCharacterModal] = useState({ show: false });
   const [personaModal, setPersonaModal] = useState({ show: false });
@@ -398,24 +403,40 @@ export default function ChatPage() {
     });
   };
 
-  const saveUserCharacterConfig = useCallback(async () => {
-    if (!characterId || !sessionToken) return;
-    try {
-      const res = await fetch(`${window.API_BASE_URL}/api/user-character-config/${characterId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': sessionToken,
-        },
-        body: JSON.stringify(advancedChatConfig),
-      });
-      if (!res.ok) throw new Error('Failed to save config');
-      toast.show('配置已保存', { type: 'success' });
-    } catch (err) {
-      console.error('Error saving user config:', err);
-      toast.show('配置保存失败，请重试。', { type: 'error' });
-    }
-  }, [advancedChatConfig, characterId, sessionToken, toast]);
+  const persistUserCharacterConfig = useCallback((configSnapshot) => {
+    if (!characterId || !sessionToken) return Promise.resolve(false);
+    // Serialize saves so rapid wallpaper clicks can't land out of order.
+    const saveTask = configSaveQueueRef.current.then(async () => {
+      try {
+        const persistedWallpaper = resolveConfigWallpaperId(
+          configSnapshot?.wallpaper,
+          characterBackground,
+          selectedCharacter,
+        );
+        const res = await fetch(`${window.API_BASE_URL}/api/user-character-config/${characterId}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': sessionToken,
+          },
+          body: JSON.stringify({ ...configSnapshot, wallpaper: persistedWallpaper }),
+        });
+        if (!res.ok) throw new Error('Failed to save config');
+        toast.show('配置已保存', { type: 'success' });
+        return true;
+      } catch (err) {
+        console.error('Error saving user config:', err);
+        toast.show('配置保存失败，请重试。', { type: 'error' });
+        return false;
+      }
+    });
+    configSaveQueueRef.current = saveTask.catch(() => false);
+    return saveTask;
+  }, [characterBackground, selectedCharacter, characterId, sessionToken, toast]);
+
+  const saveUserCharacterConfig = useCallback((configSnapshot = advancedChatConfig) => (
+    persistUserCharacterConfig(configSnapshot)
+  ), [advancedChatConfig, persistUserCharacterConfig]);
 
   const { handleTogglePin } = usePinnedMemories({
     selectedChatRef,
@@ -735,8 +756,33 @@ export default function ChatPage() {
     boxSizing: 'border-box',
   }), [characterSidebarVisible, isMobile]);
   const handleResetAdvancedChatConfig = useCallback(() => {
-    setAdvancedChatConfig(normalizeAdvancedChatConfig(selectedCharacter));
+    const resetConfig = normalizeAdvancedChatConfig(selectedCharacter);
+    setAdvancedChatConfig(resetConfig);
+    applyCharacterBackground(selectedCharacter?.background || null, selectedCharacter, resetConfig.wallpaper);
   }, [selectedCharacter]);
+
+  const handleSetWallpaper = useCallback((nextWallpaper) => {
+    if (!nextWallpaper) return null;
+    const rawId = nextWallpaper.id;
+    const isCustomUpload = rawId === CUSTOM_UPLOAD_WALLPAPER_ID;
+    // Custom uploads live only as in-memory blob URLs, so the persisted
+    // setting falls back to the character's default wallpaper.
+    const wallpaperId = isCustomUpload
+      ? getCharacterDefaultWallpaperId(characterBackground, selectedCharacter)
+      : resolveConfigWallpaperId(rawId, characterBackground, selectedCharacter);
+
+    setWallpaper({
+      id: isCustomUpload ? CUSTOM_UPLOAD_WALLPAPER_ID : wallpaperId,
+      url: nextWallpaper.url || null,
+    });
+
+    if (advancedChatConfig.wallpaper === wallpaperId) return advancedChatConfig;
+    const nextConfig = { ...advancedChatConfig, wallpaper: wallpaperId };
+    setAdvancedChatConfig(nextConfig);
+    // Returned so the sidebar can auto-save this exact snapshot (the state
+    // update above won't be visible to a save fired in the same event).
+    return nextConfig;
+  }, [advancedChatConfig, characterBackground, selectedCharacter]);
   const handleUnpinMemory = useCallback((messageId) => {
     return handleTogglePin(messageId, false);
   }, [handleTogglePin]);
@@ -899,7 +945,7 @@ export default function ChatPage() {
         onResetAdvancedChatConfig={handleResetAdvancedChatConfig}
         onSaveAdvancedChatConfig={saveUserCharacterConfig}
         wallpaper={wallpaper}
-        onSetWallpaper={setWallpaper}
+        onSetWallpaper={handleSetWallpaper}
         characterPicture={selectedCharacter?.picture}
         characterBackground={characterBackground}
         chatState={chatState}

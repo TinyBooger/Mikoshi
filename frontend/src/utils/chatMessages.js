@@ -7,6 +7,54 @@
 import { WALLPAPER_OPTIONS } from './chatPageConstants';
 import { resolveBackgroundPresetId } from './backgroundPresets';
 
+export const CUSTOM_UPLOAD_WALLPAPER_ID = 'custom_upload';
+export const CHARACTER_UPLOAD_WALLPAPER_ID = 'character_upload';
+export const CHARACTER_PICTURE_WALLPAPER_ID = 'character_picture';
+export const DEFAULT_WALLPAPER_ID = 'none';
+
+const resolvePresetWallpaperId = (wallpaperId) => {
+  if (typeof wallpaperId !== 'string') return null;
+  const resolvedId = resolveBackgroundPresetId(wallpaperId);
+  return WALLPAPER_OPTIONS.some((option) => option.id === resolvedId) ? resolvedId : null;
+};
+
+/**
+ * The wallpaper a character shows before the user saves an override of their own.
+ * Mirrors the creator's `background` config; anything missing falls back to plain.
+ */
+export const getCharacterDefaultWallpaperId = (background, character = null) => {
+  if (!background || typeof background !== 'object') return DEFAULT_WALLPAPER_ID;
+  if (background.type === 'preset') {
+    return resolvePresetWallpaperId(background.preset_id) || DEFAULT_WALLPAPER_ID;
+  }
+  if (background.type === 'upload' && background.url) return CHARACTER_UPLOAD_WALLPAPER_ID;
+  if (background.type === 'character_picture' && character?.picture) return CHARACTER_PICTURE_WALLPAPER_ID;
+  return DEFAULT_WALLPAPER_ID;
+};
+
+/**
+ * Resolve a stored/picked wallpaper id to what should actually be shown.
+ *
+ * Uploaded custom images only exist as in-memory blob URLs, so they are not
+ * persistable and fall back to the character's default wallpaper. Unknown ids
+ * and character-owned images that are no longer available fall back the same way.
+ */
+export const resolveConfigWallpaperId = (wallpaperId, background, character = null) => {
+  const fallback = getCharacterDefaultWallpaperId(background, character);
+  if (typeof wallpaperId !== 'string') return fallback;
+
+  const presetId = resolvePresetWallpaperId(wallpaperId);
+  if (presetId) return presetId;
+
+  if (wallpaperId === CHARACTER_PICTURE_WALLPAPER_ID && character?.picture) {
+    return CHARACTER_PICTURE_WALLPAPER_ID;
+  }
+  if (wallpaperId === CHARACTER_UPLOAD_WALLPAPER_ID && background?.type === 'upload' && background?.url) {
+    return CHARACTER_UPLOAD_WALLPAPER_ID;
+  }
+  return fallback;
+};
+
 export const getChatErrorMessage = (errorPayload) => {
   if (errorPayload?.error === 'ACCOUNT_BANNED') {
     const until = errorPayload?.ban_until

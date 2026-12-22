@@ -26,7 +26,7 @@ router = APIRouter()
 
 # ---------------------------------------------------------------------------
 # Character-default keys we track as overridable.
-# Must match the fields on the Character model.
+# All but wallpaper map directly to fields on the Character model.
 # ---------------------------------------------------------------------------
 CONFIG_KEYS = [
     "model",
@@ -37,9 +37,45 @@ CONFIG_KEYS = [
     "frequency_penalty",
     "interface_preference",
     "time_awareness",
+    "wallpaper",
 ]
 
 ALLOWED_INTERFACE_PREFERENCES = {"bubbles", "clean"}
+
+# Retired preset ids still found on older characters.
+WALLPAPER_LEGACY_ALIASES = {"aurora": "lavender", "waves": "lavender"}
+WALLPAPER_PRESET_IDS = {"none", "lavender", "midnight", "sunrise", "paper"}
+# Uploaded images (creator uploads and custom user uploads) are not persistable.
+PERSISTABLE_WALLPAPER_IDS = WALLPAPER_PRESET_IDS | {"character_picture"}
+CHARACTER_UPLOAD_WALLPAPER_ID = "character_upload"
+
+
+def _normalize_preset_wallpaper_id(wallpaper_id) -> str:
+    if not isinstance(wallpaper_id, str):
+        return "none"
+    resolved = WALLPAPER_LEGACY_ALIASES.get(wallpaper_id, wallpaper_id)
+    return resolved if resolved in WALLPAPER_PRESET_IDS else "none"
+
+
+def _character_default_wallpaper(character: Character) -> str:
+    """Default wallpaper derived from the creator's background config."""
+    background = character.background if isinstance(character.background, dict) else {}
+    background_type = background.get("type")
+    if background_type == "preset":
+        return _normalize_preset_wallpaper_id(background.get("preset_id"))
+    if background_type == "upload" and background.get("url"):
+        return CHARACTER_UPLOAD_WALLPAPER_ID
+    if background_type == "character_picture" and getattr(character, "picture", None):
+        return "character_picture"
+    return "none"
+
+
+def _validate_wallpaper_override(raw) -> str | None:
+    """Return a persistable wallpaper id, or None to fall back to the default."""
+    if not isinstance(raw, str):
+        return None
+    resolved = WALLPAPER_LEGACY_ALIASES.get(raw, raw)
+    return resolved if resolved in PERSISTABLE_WALLPAPER_IDS else None
 
 
 def _optional_number(value, cast):
@@ -58,6 +94,7 @@ def _get_character_defaults(character: Character) -> dict:
         "frequency_penalty": _optional_number(character.frequency_penalty, float),
         "interface_preference": character.interface_preference,
         "time_awareness": normalize_time_awareness(character.time_awareness),
+        "wallpaper": _character_default_wallpaper(character),
     }
 
 
@@ -131,6 +168,12 @@ def _validate_and_normalize_config(raw: dict, defaults: dict) -> dict:
     config["time_awareness"] = normalize_time_awareness(
         raw.get("time_awareness"), default=defaults["time_awareness"]
     )
+
+    # wallpaper. Uploaded images and unknown ids are omitted so the character's
+    # default wallpaper is used instead of storing an unusable override.
+    wallpaper = _validate_wallpaper_override(raw.get("wallpaper"))
+    if wallpaper is not None:
+        config["wallpaper"] = wallpaper
 
     return config
 
