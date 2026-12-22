@@ -32,6 +32,18 @@ import {
 const PREVIEW_BOX_HEIGHT_DESKTOP = '60vh';
 const PREVIEW_BOX_HEIGHT_MOBILE = '46vh';
 
+/** Mobile browsers save images through their native long-press menu. */
+const MOBILE_SAVE_HINT_STYLE = {
+  marginTop: 10,
+  textAlign: 'center',
+  fontFamily: 'system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif',
+  fontSize: '0.84rem',
+  fontWeight: 500,
+  lineHeight: 1.5,
+  letterSpacing: '0.04em',
+  color: '#8b8b93',
+};
+
 /** Wait this long after the last change before rasterising. */
 const PREVIEW_RENDER_DEBOUNCE_MS = 200;
 
@@ -442,6 +454,9 @@ export default function ShareCharacterDialog({ show, onClose, entity, type, id }
                 </button>
               ) : null}
             </div>
+            {isMobile && previewUrl ? (
+              <div style={MOBILE_SAVE_HINT_STYLE}>长按图片保存</div>
+            ) : null}
           </div>
 
           {/* Footer */}
@@ -463,20 +478,24 @@ export default function ShareCharacterDialog({ show, onClose, entity, type, id }
             <SecondaryButton isMobile={isMobile} onClick={onClose} disabled={!!busy}>
               取消
             </SecondaryButton>
-            <SecondaryButton
-              isMobile={isMobile}
-              onClick={() => handleExport('copy')}
-              disabled={!!busy || !previewUrl}
-            >
-              {busy === 'copy' ? '处理中…' : '复制图片'}
-            </SecondaryButton>
-            <PrimaryButton
-              isMobile={isMobile}
-              onClick={() => handleExport('save')}
-              disabled={!!busy || !previewUrl}
-            >
-              {busy === 'save' ? '生成中…' : '保存图片'}
-            </PrimaryButton>
+            {!isMobile ? (
+              <>
+                <SecondaryButton
+                  isMobile={isMobile}
+                  onClick={() => handleExport('copy')}
+                  disabled={!!busy || !previewUrl}
+                >
+                  {busy === 'copy' ? '处理中…' : '复制图片'}
+                </SecondaryButton>
+                <PrimaryButton
+                  isMobile={isMobile}
+                  onClick={() => handleExport('save')}
+                  disabled={!!busy || !previewUrl}
+                >
+                  {busy === 'save' ? '生成中…' : '保存图片'}
+                </PrimaryButton>
+              </>
+            ) : null}
           </div>
         </div>
       </div>

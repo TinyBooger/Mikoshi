@@ -47,6 +47,18 @@ import fallbackUserAvatar from '../../assets/images/default-avatar.png';
 const PREVIEW_BOX_HEIGHT_DESKTOP = '60vh';
 const PREVIEW_BOX_HEIGHT_MOBILE = '46vh';
 
+/** Mobile browsers save images through their native long-press menu. */
+const MOBILE_SAVE_HINT_STYLE = {
+  marginTop: 10,
+  textAlign: 'center',
+  fontFamily: 'system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif',
+  fontSize: '0.84rem',
+  fontWeight: 500,
+  lineHeight: 1.5,
+  letterSpacing: '0.04em',
+  color: '#8b8b93',
+};
+
 /**
  * Wait this long after the last change before rasterising. Clicking through
  * several messages/backgrounds in a row then costs one html2canvas run instead
@@ -719,6 +731,9 @@ export default function ShareScreenshotDialog({
                   </button>
                 ) : null}
               </div>
+              {isMobile && previewUrl ? (
+                <div style={MOBILE_SAVE_HINT_STYLE}>长按图片保存</div>
+              ) : null}
             </div>
           </div>
 
@@ -738,20 +753,24 @@ export default function ShareScreenshotDialog({
             <span style={{ marginRight: 'auto', fontSize: '0.78rem', color: '#8b8b93' }}>
               已选择 {selectedLines.length} 条消息
             </span>
-            <SecondaryButton
-              isMobile={isMobile}
-              onClick={() => handleExport('copy')}
-              disabled={!!busy || selectedLines.length === 0}
-            >
-              {busy === 'copy' ? '处理中…' : '复制图片'}
-            </SecondaryButton>
-            <PrimaryButton
-              isMobile={isMobile}
-              onClick={() => handleExport('save')}
-              disabled={!!busy || selectedLines.length === 0}
-            >
-              {busy === 'save' ? '生成中…' : '保存图片'}
-            </PrimaryButton>
+            {!isMobile ? (
+              <>
+                <SecondaryButton
+                  isMobile={isMobile}
+                  onClick={() => handleExport('copy')}
+                  disabled={!!busy || selectedLines.length === 0}
+                >
+                  {busy === 'copy' ? '处理中…' : '复制图片'}
+                </SecondaryButton>
+                <PrimaryButton
+                  isMobile={isMobile}
+                  onClick={() => handleExport('save')}
+                  disabled={!!busy || selectedLines.length === 0}
+                >
+                  {busy === 'save' ? '生成中…' : '保存图片'}
+                </PrimaryButton>
+              </>
+            ) : null}
           </div>
         </div>
       </div>
