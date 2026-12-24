@@ -4,6 +4,7 @@
  */
 
 export const MAX_PINNED_MEMORIES = 10;
+export const MAX_PINNED_MEMORY_LENGTH = 4000;
 export const DEFAULT_BRANCH_ID = 'branch_main';
 
 // ---------------------------------------------------------------------------
@@ -38,6 +39,26 @@ export const ensureMessageIds = (messageList = []) => {
       is_pinned: !!message.is_pinned,
     };
   });
+};
+
+export const normalizeManualMemories = (memoryList = []) => {
+  if (!Array.isArray(memoryList)) return [];
+  const seenIds = new Set();
+  return memoryList.reduce((memories, memory) => {
+    if (!memory || typeof memory !== 'object' || typeof memory.content !== 'string') return memories;
+    const hasValidId = typeof memory.memory_id === 'string' && memory.memory_id.trim();
+    const memoryId = hasValidId ? memory.memory_id.trim() : generateMessageId();
+    if (seenIds.has(memoryId)) return memories;
+    seenIds.add(memoryId);
+    memories.push({
+      ...memory,
+      memory_id: memoryId,
+      role: 'memory',
+      is_manual: true,
+      content: memory.content,
+    });
+    return memories;
+  }, []);
 };
 
 // ---------------------------------------------------------------------------
@@ -82,6 +103,9 @@ export const normalizeChatBranch = (branch, index = 0) => {
     // sends them so the memory manager stays complete.
     pinned_messages: ensureMessageIds(
       Array.isArray(branch?.pinned_messages) ? branch.pinned_messages : [],
+    ),
+    manual_memories: normalizeManualMemories(
+      Array.isArray(branch?.manual_memories) ? branch.manual_memories : [],
     ),
     messages,
   };
@@ -148,6 +172,8 @@ export const updateChatEntryBranchMessages = (chatEntry, branchId, nextMessages,
           created_at: extraFields.created_at || new Date().toISOString(),
           last_updated: extraFields.last_updated || new Date().toISOString(),
           message_count: extraFields.message_count,
+          pinned_messages: extraFields.pinned_messages,
+          manual_memories: extraFields.manual_memories,
           messages: normalizedMessages,
         }, branches.length),
       ];

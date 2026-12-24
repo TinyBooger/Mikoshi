@@ -245,6 +245,32 @@ class ChatHistoryMessage(Base):
     )
 
 
+class ChatPinnedMemory(Base):
+    __tablename__ = "chat_pinned_memories"
+
+    id = Column(Integer, primary_key=True)
+    chat_id = Column(String, ForeignKey('chat_histories.chat_id', ondelete='CASCADE'), nullable=False)
+    branch_id = Column(String, nullable=False)
+    memory_id = Column(String, nullable=False)
+    # NULL marks a manual memory. A non-NULL id is an edited copy of a pinned
+    # transcript message; the original chat_history_messages row stays untouched.
+    source_message_id = Column(String, nullable=True)
+    content = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ['chat_id', 'branch_id'],
+            ['chat_history_branches.chat_id', 'chat_history_branches.branch_id'],
+            ondelete='CASCADE',
+            name='fk_chat_pinned_memories_branch',
+        ),
+        UniqueConstraint('chat_id', 'branch_id', 'memory_id', name='uix_chat_pinned_memories_chat_branch_memory'),
+        UniqueConstraint('chat_id', 'branch_id', 'source_message_id', name='uix_chat_pinned_memories_chat_branch_source'),
+    )
+
+
 class Persona(Base):
     __tablename__ = "personas"
     id = Column(Integer, primary_key=True, index=True)

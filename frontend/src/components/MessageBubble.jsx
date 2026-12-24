@@ -207,7 +207,7 @@ const MessageBubble = React.memo(function MessageBubble({
     actions.push({
       key: 'pin',
       icon: m.is_pinned ? 'bi bi-pin-angle-fill' : 'bi bi-pin-angle',
-      label: m.is_pinned ? '取消固定' : '固定为记忆',
+      label: m.is_pinned ? '取消固定' : '固定到记忆槽',
       disabled: false,
       onClick: () => onTogglePin(m.message_id, !m.is_pinned),
     });

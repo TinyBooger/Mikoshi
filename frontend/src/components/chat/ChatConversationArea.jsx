@@ -53,11 +53,11 @@ const ChatSelectionControls = React.memo(function ChatSelectionControls({
   const handlePin = useCallback(async () => {
     if (!selectedMessages.length || busy) return;
     if (!chatId) {
-      toast.show('请先发送一条消息保存对话，再固定记忆。', { type: 'warning' });
+      toast.show('请先发送一条消息保存对话，再使用记忆槽。', { type: 'warning' });
       return;
     }
     if (pinWouldExceedLimit) {
-      toast.show(`每个对话最多可固定 ${MAX_PINNED_MEMORIES} 条记忆。`, { type: 'warning' });
+      toast.show(`每个对话最多可使用 ${MAX_PINNED_MEMORIES} 个记忆槽。`, { type: 'warning' });
       return;
     }
 

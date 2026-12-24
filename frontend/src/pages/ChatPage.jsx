@@ -438,7 +438,12 @@ export default function ChatPage() {
     persistUserCharacterConfig(configSnapshot)
   ), [advancedChatConfig, persistUserCharacterConfig]);
 
-  const { handleTogglePin } = usePinnedMemories({
+  const {
+    handleTogglePin,
+    handleAddManualMemory,
+    handleUpdateMemory,
+    handleRemoveManualMemory,
+  } = usePinnedMemories({
     selectedChatRef,
     updateSelectedChatRef,
     chatState,
@@ -728,18 +733,35 @@ export default function ChatPage() {
         : null;
       const nextPinnedMessages = (branch?.pinned_messages || []).slice(0, MAX_PINNED_MEMORIES);
       const currentPinnedMessages = chatState.get('storedPinnedMessages');
-      const unchanged = Array.isArray(currentPinnedMessages)
+      const pinnedUnchanged = Array.isArray(currentPinnedMessages)
         && currentPinnedMessages.length === nextPinnedMessages.length
-        && nextPinnedMessages.every(
-          (message, index) => message?.message_id === currentPinnedMessages[index]?.message_id,
-        );
-      if (unchanged) return;
-      chatState.set('storedPinnedMessages', nextPinnedMessages);
+        && nextPinnedMessages.every((message, index) => (
+          message?.message_id === currentPinnedMessages[index]?.message_id
+          && message?.content === currentPinnedMessages[index]?.content
+          && !!message?.is_pinned === !!currentPinnedMessages[index]?.is_pinned
+          && !!message?.is_memory_edited === !!currentPinnedMessages[index]?.is_memory_edited
+        ));
+      if (!pinnedUnchanged) {
+        chatState.set('storedPinnedMessages', nextPinnedMessages);
+      }
+
+      const nextManualMemories = branch?.manual_memories || [];
+      const currentManualMemories = chatState.get('storedManualMemories');
+      const manualUnchanged = Array.isArray(currentManualMemories)
+        && currentManualMemories.length === nextManualMemories.length
+        && nextManualMemories.every((memory, index) => (
+          memory?.memory_id === currentManualMemories[index]?.memory_id
+          && memory?.content === currentManualMemories[index]?.content
+          && memory?.updated_at === currentManualMemories[index]?.updated_at
+        ));
+      if (!manualUnchanged) {
+        chatState.set('storedManualMemories', nextManualMemories);
+      }
     };
 
     syncPinnedMessages();
     return chatState.subscribe('messages', syncPinnedMessages);
-  }, [chatState]);
+  }, [chatState, selectedChat]);
 
   // Centered content rail — keeps messages, avatars and input fixed-width and centered
   // regardless of sidebar toggle state. Baseline when both sidebars are open:
@@ -952,6 +974,9 @@ export default function ChatPage() {
         maxPinnedMemories={MAX_PINNED_MEMORIES}
         onJumpToPinnedMemory={jumpToMessage}
         onUnpinMemory={handleUnpinMemory}
+        onAddMemory={handleAddManualMemory}
+        onUpdateMemory={handleUpdateMemory}
+        onDeleteManualMemory={handleRemoveManualMemory}
         isMobile={isMobile}
         setPersonaModalShow={handleOpenPersonaModal}
         onOpenCharacterShare={handleOpenCharacterShare}

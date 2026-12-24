@@ -13,7 +13,7 @@ import ModelSelect from './ModelSelect';
 import { SIDEBAR_WIDTH, SIDEBAR_BORDER_WIDTH } from '../constants/layout';
 import { WALLPAPER_OPTIONS } from '../utils/chatPageConstants';
 import { resolveBackgroundPresetId } from '../utils/backgroundPresets';
-import { getMessagePreview } from '../utils/chatHelpers';
+import { getMessagePreview, MAX_PINNED_MEMORY_LENGTH } from '../utils/chatHelpers';
 import { selectChatHistoryForMode } from '../utils/chatHistorySelection';
 
 // Mirrors MAX_IMPORT_BYTES in backend/routes/chat.py.
@@ -26,34 +26,42 @@ const PinnedMemoryManager = React.memo(function PinnedMemoryManager({
   maxPinnedMemories,
   onJumpToPinnedMemory,
   onUnpinMemory,
+  onAddMemory,
+  onUpdateMemory,
+  onDeleteManualMemory,
   isMobile,
 }) {
+  const toast = useToast();
   const pinnedMessagesRef = React.useRef([]);
+  const manualMemoriesRef = React.useRef([]);
   const subscribe = React.useCallback(
     (listener) => {
       const unsubscribeMessages = chatState.subscribe('messages', listener);
       const unsubscribeStoredPins = chatState.subscribe('storedPinnedMessages', listener);
+      const unsubscribeManual = chatState.subscribe('storedManualMemories', listener);
       return () => {
         unsubscribeMessages();
         unsubscribeStoredPins();
+        unsubscribeManual();
       };
     },
     [chatState],
   );
   const getPinnedMessages = React.useCallback(() => {
     const messages = chatState.get('messages');
-    // Pins stored on the server but above the loaded window (the transcript
-    // opens with its newest messages only).
+    // Pins stored on the server may sit above the loaded window and may carry
+    // edited memory text, so the stored copy comes first.
     const storedPinnedMessages = chatState.get('storedPinnedMessages') || [];
     const seenIds = new Set();
     const nextPinnedMessages = [];
-    for (const message of messages) {
-      if (message?.role === 'system' || !message?.message_id || !message?.is_pinned) continue;
+    for (const message of storedPinnedMessages) {
+      if (!message?.message_id || message?.role === 'system' || seenIds.has(message.message_id)) continue;
       seenIds.add(message.message_id);
       nextPinnedMessages.push(message);
     }
-    for (const message of storedPinnedMessages) {
-      if (!message?.message_id || message?.role === 'system' || seenIds.has(message.message_id)) continue;
+    for (const message of messages) {
+      if (message?.role === 'system' || !message?.message_id || !message?.is_pinned) continue;
+      if (seenIds.has(message.message_id)) continue;
       seenIds.add(message.message_id);
       nextPinnedMessages.push(message);
     }
@@ -67,24 +75,160 @@ const PinnedMemoryManager = React.memo(function PinnedMemoryManager({
     pinnedMessagesRef.current = nextPinnedMessages;
     return nextPinnedMessages;
   }, [chatState]);
+  const getManualMemories = React.useCallback(() => {
+    const nextManualMemories = chatState.get('storedManualMemories') || [];
+    if (nextManualMemories === manualMemoriesRef.current) return manualMemoriesRef.current;
+    manualMemoriesRef.current = nextManualMemories;
+    return nextManualMemories;
+  }, [chatState]);
   const messages = React.useSyncExternalStore(subscribe, getPinnedMessages, getPinnedMessages);
+  const manualMemories = React.useSyncExternalStore(subscribe, getManualMemories, getManualMemories);
   const [showMemoryManagement, setShowMemoryManagement] = React.useState(false);
-  const pinnedMemories = React.useMemo(() => messages.map((message) => ({
-      message_id: message.message_id,
+  const [editingKey, setEditingKey] = React.useState(null);
+  const [editingContent, setEditingContent] = React.useState('');
+  const [isAdding, setIsAdding] = React.useState(false);
+  const [newContent, setNewContent] = React.useState('');
+  const [saving, setSaving] = React.useState(false);
+
+  const allMemories = React.useMemo(() => [
+    ...messages.map((message) => ({
+      kind: 'message',
+      id: message.message_id,
       role: message.role,
-      content: message.content,
-      preview: getMessagePreview(message.content),
-    })), [messages]);
+      content: message.content || '',
+      preview: getMessagePreview(message.content || ''),
+      isEdited: !!message.is_memory_edited,
+    })),
+    ...manualMemories.map((memory) => ({
+      kind: 'manual',
+      id: memory.memory_id,
+      role: 'memory',
+      content: memory.content || '',
+      preview: getMessagePreview(memory.content || ''),
+      isEdited: false,
+    })),
+  ], [messages, manualMemories]);
+  const limitReached = allMemories.length >= maxPinnedMemories;
+
+  const validateContent = (value) => {
+    const content = value.trim();
+    if (!content) {
+      toast.show('请输入记忆槽内容。', { type: 'warning' });
+      return null;
+    }
+    if (content.length > MAX_PINNED_MEMORY_LENGTH) {
+      toast.show(`每个记忆槽最多 ${MAX_PINNED_MEMORY_LENGTH} 个字符。`, { type: 'warning' });
+      return null;
+    }
+    return content;
+  };
+
+  const startEditing = (memory) => {
+    if (saving) return;
+    setEditingKey(`${memory.kind}:${memory.id}`);
+    setEditingContent(memory.content);
+    setIsAdding(false);
+    setNewContent('');
+  };
+
+  const cancelEditing = () => {
+    if (saving) return;
+    setEditingKey(null);
+    setEditingContent('');
+  };
+
+  const submitEdit = async (memory) => {
+    const content = validateContent(editingContent);
+    if (!content || saving) return;
+    setSaving(true);
+    const updated = await onUpdateMemory?.(memory.id, content);
+    setSaving(false);
+    if (updated) {
+      setEditingKey(null);
+      setEditingContent('');
+    }
+  };
+
+  const openAddForm = () => {
+    if (saving) return;
+    if (limitReached) {
+      toast.show(`每个对话最多可使用 ${maxPinnedMemories} 个记忆槽。`, { type: 'warning' });
+      return;
+    }
+    setEditingKey(null);
+    setEditingContent('');
+    setIsAdding(true);
+  };
+
+  const cancelAdding = () => {
+    if (saving) return;
+    setIsAdding(false);
+    setNewContent('');
+  };
+
+  const submitAdd = async () => {
+    const content = validateContent(newContent);
+    if (!content || saving) return;
+    setSaving(true);
+    const added = await onAddMemory?.(content);
+    setSaving(false);
+    if (added) {
+      setIsAdding(false);
+      setNewContent('');
+    }
+  };
+
+  const deleteManualMemory = async (memory) => {
+    if (saving) return;
+    setSaving(true);
+    const deleted = await onDeleteManualMemory?.(memory.id);
+    setSaving(false);
+    if (deleted && editingKey === `${memory.kind}:${memory.id}`) {
+      setEditingKey(null);
+      setEditingContent('');
+    }
+  };
+
+  const textareaStyle = {
+    width: '100%',
+    resize: 'vertical',
+    minHeight: 68,
+    border: '1px solid #d8d3e8',
+    borderRadius: 8,
+    padding: '0.42rem 0.5rem',
+    fontSize: '0.8rem',
+    lineHeight: 1.4,
+    color: '#1f2937',
+    background: '#fff',
+    outline: 'none',
+  };
+  const formFooterStyle = {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 6,
+  };
+  const saveButtonStyle = {
+    border: 'none',
+    borderRadius: 8,
+    padding: '0.22rem 0.62rem',
+    fontSize: '0.74rem',
+    fontWeight: 600,
+    color: '#fff',
+    background: '#6d5bd0',
+    opacity: saving ? 0.65 : 1,
+  };
 
   return (
     <div style={{ marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <h6 style={{ fontWeight: 700, margin: 0, fontSize: '1.02rem', color: '#2f2b3d' }}>
-          记忆管理
+          记忆槽
         </h6>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: '0.76rem', color: '#6b7280' }}>
-            {pinnedMemories.length}/{maxPinnedMemories}
+            {allMemories.length}/{maxPinnedMemories}
           </span>
           <SecondaryButton
             type="button"
@@ -96,56 +240,221 @@ const PinnedMemoryManager = React.memo(function PinnedMemoryManager({
         </div>
       </div>
       {showMemoryManagement && (
-        <div style={{ maxHeight: 300, overflowY: 'auto', borderRadius: 12, background: '#f8f7fc', padding: 8, border: '1px solid #ece9f4' }}>
-          {pinnedMemories.length === 0 ? (
-            <div style={{ fontSize: '0.82rem', color: '#6b7280', padding: '0.35rem 0.5rem', lineHeight: 1.4 }}>
-              还没有固定记忆。悬停消息，点击气泡下方的图钉按钮即可固定。
-            </div>
-          ) : (
-            pinnedMemories.map((memory) => (
-              <div
-                key={memory.message_id}
-                style={{
-                  background: '#fff',
-                  borderRadius: 10,
-                  border: '1px solid #ece9f4',
-                  padding: '0.46rem 0.6rem',
-                  marginBottom: 6,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
-                  <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: 600 }}>
-                    {memory.role === 'user' ? '你' : (selectedCharacter?.name || '助手')}
-                  </span>
+        <div style={{ maxHeight: 380, overflowY: 'auto', borderRadius: 12, background: '#f8f7fc', padding: 8, border: '1px solid #ece9f4' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+            <span style={{ fontSize: '0.72rem', color: '#6b7280', lineHeight: 1.35 }}>
+              固定消息或手动记录，都会随每次对话发送给模型。
+            </span>
+            <button
+              type="button"
+              onClick={openAddForm}
+              disabled={limitReached || saving || isAdding}
+              className="btn btn-sm btn-link p-0"
+              style={{
+                fontSize: '0.74rem',
+                color: '#6d5bd0',
+                textDecoration: 'none',
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+                opacity: limitReached || saving || isAdding ? 0.5 : 1,
+              }}
+            >
+              <i className="bi bi-plus-lg me-1"></i>
+              添加记忆槽
+            </button>
+          </div>
+
+          {isAdding && (
+            <div
+              style={{
+                background: '#fff',
+                borderRadius: 10,
+                border: '1px solid #d8ccf5',
+                padding: '0.5rem 0.6rem',
+                marginBottom: 6,
+              }}
+            >
+              <div style={{ fontSize: '0.72rem', color: '#475569', fontWeight: 600, marginBottom: 4 }}>
+                新增记忆槽
+              </div>
+              <textarea
+                value={newContent}
+                onChange={(event) => setNewContent(event.target.value)}
+                maxLength={MAX_PINNED_MEMORY_LENGTH}
+                rows={3}
+                autoFocus
+                disabled={saving}
+                placeholder="写下一段希望角色始终记住的内容…"
+                aria-label="新增记忆槽"
+                style={textareaStyle}
+              />
+              <div style={formFooterStyle}>
+                <span style={{ fontSize: '0.68rem', color: '#9ca3af' }}>
+                  {newContent.length}/{MAX_PINNED_MEMORY_LENGTH}
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <button
                     type="button"
-                    onClick={() => onUnpinMemory?.(memory.message_id)}
+                    onClick={cancelAdding}
+                    disabled={saving}
                     className="btn btn-sm btn-link p-0"
-                    style={{ fontSize: '0.72rem', color: '#b91c1c', textDecoration: 'none' }}
+                    style={{ fontSize: '0.74rem', color: '#6b7280', textDecoration: 'none' }}
                   >
-                    <i className="bi bi-pin-angle me-1"></i>
-                    取消固定
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={submitAdd}
+                    disabled={saving || !newContent.trim()}
+                    style={{ ...saveButtonStyle, opacity: saving || !newContent.trim() ? 0.55 : 1 }}
+                  >
+                    {saving ? '保存中…' : '保存'}
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onJumpToPinnedMemory?.(memory.message_id)}
-                  style={{
-                    border: 'none',
-                    background: 'transparent',
-                    padding: 0,
-                    fontSize: '0.8rem',
-                    color: '#1f2937',
-                    textAlign: 'left',
-                    width: '100%',
-                    lineHeight: 1.35,
-                  }}
-                  title={memory.content}
-                >
-                  {memory.preview}
-                </button>
               </div>
-            ))
+            </div>
+          )}
+
+          {allMemories.length === 0 && !isAdding ? (
+            <div style={{ fontSize: '0.82rem', color: '#6b7280', padding: '0.35rem 0.5rem', lineHeight: 1.4 }}>
+              还没有记忆槽。可固定消息，或点击“添加记忆槽”手动记录。
+            </div>
+          ) : (
+            allMemories.map((memory) => {
+              const memoryKey = `${memory.kind}:${memory.id}`;
+              const isEditing = editingKey === memoryKey;
+              return (
+                <div
+                  key={memoryKey}
+                  style={{
+                    background: '#fff',
+                    borderRadius: 10,
+                    border: isEditing ? '1px solid #c7b9f2' : '1px solid #ece9f4',
+                    padding: '0.46rem 0.6rem',
+                    marginBottom: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                    <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: 600 }}>
+                      {memory.kind === 'manual'
+                        ? (<><i className="bi bi-pencil-square me-1"></i>手动记忆槽</>)
+                        : (memory.role === 'user' ? '你' : (selectedCharacter?.name || '助手'))}
+                      {memory.isEdited && (
+                        <span style={{ marginLeft: 6, fontSize: '0.66rem', color: '#7c3aed', fontWeight: 500 }}>
+                          已编辑
+                        </span>
+                      )}
+                    </span>
+                    {!isEditing && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => startEditing(memory)}
+                          disabled={saving}
+                          className="btn btn-sm btn-link p-0"
+                          style={{ fontSize: '0.72rem', color: '#6d5bd0', textDecoration: 'none' }}
+                        >
+                          <i className="bi bi-pencil me-1"></i>
+                          编辑
+                        </button>
+                        {memory.kind === 'manual' ? (
+                          <button
+                            type="button"
+                            onClick={() => deleteManualMemory(memory)}
+                            disabled={saving}
+                            className="btn btn-sm btn-link p-0"
+                            style={{ fontSize: '0.72rem', color: '#b91c1c', textDecoration: 'none' }}
+                          >
+                            <i className="bi bi-trash me-1"></i>
+                            删除
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onUnpinMemory?.(memory.id)}
+                            className="btn btn-sm btn-link p-0"
+                            style={{ fontSize: '0.72rem', color: '#b91c1c', textDecoration: 'none' }}
+                          >
+                            <i className="bi bi-pin-angle me-1"></i>
+                            取消固定
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {isEditing ? (
+                    <>
+                      <textarea
+                        value={editingContent}
+                        onChange={(event) => setEditingContent(event.target.value)}
+                        maxLength={MAX_PINNED_MEMORY_LENGTH}
+                        rows={3}
+                        autoFocus
+                        disabled={saving}
+                        aria-label="编辑记忆槽"
+                        style={textareaStyle}
+                      />
+                      <div style={formFooterStyle}>
+                        <span style={{ fontSize: '0.68rem', color: '#9ca3af' }}>
+                          {editingContent.length}/{MAX_PINNED_MEMORY_LENGTH}
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <button
+                            type="button"
+                            onClick={cancelEditing}
+                            disabled={saving}
+                            className="btn btn-sm btn-link p-0"
+                            style={{ fontSize: '0.74rem', color: '#6b7280', textDecoration: 'none' }}
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => submitEdit(memory)}
+                            disabled={saving || !editingContent.trim()}
+                            style={{ ...saveButtonStyle, opacity: saving || !editingContent.trim() ? 0.55 : 1 }}
+                          >
+                            {saving ? '保存中…' : '保存'}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : memory.kind === 'manual' ? (
+                    <div
+                      title={memory.content}
+                      style={{
+                        fontSize: '0.8rem',
+                        color: '#1f2937',
+                        lineHeight: 1.35,
+                        width: '100%',
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {memory.preview}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onJumpToPinnedMemory?.(memory.id)}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        padding: 0,
+                        fontSize: '0.8rem',
+                        color: '#1f2937',
+                        textAlign: 'left',
+                        width: '100%',
+                        lineHeight: 1.35,
+                      }}
+                      title={memory.content}
+                    >
+                      {memory.preview}
+                    </button>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       )}
@@ -199,6 +508,9 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
   maxPinnedMemories = 10,
   onJumpToPinnedMemory,
   onUnpinMemory,
+  onAddMemory,
+  onUpdateMemory,
+  onDeleteManualMemory,
   isMobile = false, // allow parent to pass isMobile, default false
   setPersonaModalShow, // <-- new prop to open PersonaModal
   onOpenCharacterShare, // <-- handler for the "分享角色卡片" dialog
@@ -1080,6 +1392,9 @@ const CharacterSidebar = React.memo(function CharacterSidebar({
           maxPinnedMemories={maxPinnedMemories}
           onJumpToPinnedMemory={onJumpToPinnedMemory}
           onUnpinMemory={onUnpinMemory}
+          onAddMemory={onAddMemory}
+          onUpdateMemory={onUpdateMemory}
+          onDeleteManualMemory={onDeleteManualMemory}
           isMobile={isMobile}
         />
 

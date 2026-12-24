@@ -11,7 +11,7 @@ logger.setLevel(logging.INFO)
 from sqlalchemy import and_, func, insert
 from sqlalchemy.orm import Session, load_only, object_session
 
-from models import ChatHistory, Character, ChatHistoryBranch, ChatHistoryMessage
+from models import ChatHistory, Character, ChatHistoryBranch, ChatHistoryMessage, ChatPinnedMemory
 from utils.context_window import (
     HISTORY_CONTEXT_MESSAGE_WINDOW,
     HISTORY_TOKEN_BUDGET,
@@ -23,6 +23,7 @@ from utils.chat_image_utils import chat_image_public_url
 
 CHAT_HISTORY_VERSION = 2
 DEFAULT_BRANCH_ID = "branch_main"
+MAX_PINNED_MEMORY_LENGTH = 4000
 
 # Message rows are written with a single executemany INSERT per chunk instead of
 # one ORM object per message: a long imported transcript (tens of thousands of
@@ -72,6 +73,16 @@ def generate_chat_branch_id() -> str:
 
 def generate_chat_message_id() -> str:
     return f"msg_{uuid.uuid4()}"
+
+
+def generate_pinned_memory_id() -> str:
+    return f"mem_{uuid.uuid4()}"
+
+
+def normalize_pinned_memory_content(content: Any) -> str:
+    if not isinstance(content, str):
+        return ""
+    return content.replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
 def _normalize_image_ids(images: Any) -> list[str]:
@@ -488,6 +499,35 @@ def _fetch_branch_window(
     return rows, len(rows), False
 
 
+def _branch_memory_filter(entry: ChatHistory, branch_id: str) -> tuple:
+    return (
+        ChatPinnedMemory.chat_id == entry.chat_id,
+        ChatPinnedMemory.branch_id == branch_id,
+    )
+
+
+def _serialize_pinned_memory_override(message: dict[str, Any], content: str | None) -> dict[str, Any]:
+    if content is None:
+        return message
+    updated = dict(message)
+    updated["content"] = content
+    updated["is_memory_edited"] = True
+    return updated
+
+
+def _serialize_manual_memory(row: ChatPinnedMemory) -> dict[str, Any]:
+    created_at = _as_utc(row.created_at)
+    updated_at = _as_utc(row.updated_at)
+    return {
+        "memory_id": row.memory_id,
+        "role": "memory",
+        "content": row.content,
+        "is_manual": True,
+        "created_at": created_at.isoformat() if created_at else None,
+        "updated_at": updated_at.isoformat() if updated_at else None,
+    }
+
+
 def _fetch_branch_pinned_messages(
     db: Session,
     entry: ChatHistory,
@@ -497,7 +537,8 @@ def _fetch_branch_pinned_messages(
 
     A client that only holds the recent window still needs the chat's pinned
     memories, and those live at the top of the pin limit rather than at the end
-    of the transcript.
+    of the transcript. Edited memory copies are returned here instead of
+    rewriting the transcript row, so the chat bubble keeps its original text.
     """
     rows = (
         db.query(ChatHistoryMessage)
@@ -508,11 +549,318 @@ def _fetch_branch_pinned_messages(
         .order_by(ChatHistoryMessage.created_seq.asc(), ChatHistoryMessage.id.asc())
         .all()
     )
-    return [
-        message
-        for message in (_serialize_stored_message(row, entry.user_id) for row in rows)
-        if message is not None
-    ]
+    overrides = {
+        row.source_message_id: row.content
+        for row in (
+            db.query(ChatPinnedMemory)
+            .filter(
+                *_branch_memory_filter(entry, branch_id),
+                ChatPinnedMemory.source_message_id.isnot(None),
+            )
+            .all()
+        )
+    }
+    messages: list[dict[str, Any]] = []
+    for row in rows:
+        message = _serialize_stored_message(row, entry.user_id)
+        if message is None:
+            continue
+        message_id = message.get("message_id")
+        override = overrides.get(message_id) if isinstance(message_id, str) else None
+        messages.append(_serialize_pinned_memory_override(message, override))
+    return messages
+
+
+def _fetch_branch_manual_memories(
+    db: Session,
+    entry: ChatHistory,
+    branch_id: str,
+) -> list[dict[str, Any]]:
+    rows = (
+        db.query(ChatPinnedMemory)
+        .filter(
+            *_branch_memory_filter(entry, branch_id),
+            ChatPinnedMemory.source_message_id.is_(None),
+        )
+        .order_by(ChatPinnedMemory.created_at.asc(), ChatPinnedMemory.id.asc())
+        .all()
+    )
+    return [_serialize_manual_memory(row) for row in rows]
+
+
+def _count_branch_pinned_messages(db: Session, entry: ChatHistory, branch_id: str) -> int:
+    return int(
+        db.query(func.count(ChatHistoryMessage.id))
+        .filter(
+            *_branch_message_filter(entry, branch_id),
+            ChatHistoryMessage.role.in_(["user", "assistant"]),
+            ChatHistoryMessage.is_pinned == True,  # noqa: E712
+        )
+        .scalar()
+        or 0
+    )
+
+
+def _count_branch_manual_memories(db: Session, entry: ChatHistory, branch_id: str) -> int:
+    return int(
+        db.query(func.count(ChatPinnedMemory.id))
+        .filter(
+            *_branch_memory_filter(entry, branch_id),
+            ChatPinnedMemory.source_message_id.is_(None),
+        )
+        .scalar()
+        or 0
+    )
+
+
+def _count_branch_pinned_memories(db: Session, entry: ChatHistory, branch_id: str) -> int:
+    return _count_branch_pinned_messages(db, entry, branch_id) + _count_branch_manual_memories(db, entry, branch_id)
+
+
+def _branch_exists(db: Session, entry: ChatHistory, branch_id: str) -> bool:
+    return (
+        db.query(ChatHistoryBranch.id)
+        .filter(
+            ChatHistoryBranch.chat_id == entry.chat_id,
+            ChatHistoryBranch.branch_id == branch_id,
+        )
+        .first()
+        is not None
+    )
+
+
+def create_chat_history_manual_memory(
+    db: Session,
+    *,
+    entry: ChatHistory,
+    branch_id: str,
+    content: str,
+    max_pinned_memories: int,
+) -> tuple[dict[str, Any] | None, int, str | None]:
+    _ensure_chat_history_store(db, entry)
+    normalized_branch_id = branch_id.strip()
+    if not _branch_exists(db, entry, normalized_branch_id):
+        return None, 0, "BRANCH_NOT_FOUND"
+
+    count = _count_branch_pinned_memories(db, entry, normalized_branch_id)
+    if count >= max_pinned_memories:
+        return None, count, "PIN_LIMIT_REACHED"
+
+    now = datetime.now(UTC)
+    row = ChatPinnedMemory(
+        chat_id=entry.chat_id,
+        branch_id=normalized_branch_id,
+        memory_id=generate_pinned_memory_id(),
+        source_message_id=None,
+        content=content,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    entry.active_branch_id = normalized_branch_id
+    entry.last_updated = now
+    db.flush()
+    return _serialize_manual_memory(row), count + 1, None
+
+
+def update_chat_history_pinned_memory(
+    db: Session,
+    *,
+    entry: ChatHistory,
+    branch_id: str,
+    memory_id: str,
+    content: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Update a manual memory, or save an edited copy of a pinned message."""
+    _ensure_chat_history_store(db, entry)
+    normalized_branch_id = branch_id.strip()
+    if not _branch_exists(db, entry, normalized_branch_id):
+        return None, "BRANCH_NOT_FOUND"
+
+    now = datetime.now(UTC)
+    manual_row = (
+        db.query(ChatPinnedMemory)
+        .filter(
+            *_branch_memory_filter(entry, normalized_branch_id),
+            ChatPinnedMemory.memory_id == memory_id,
+            ChatPinnedMemory.source_message_id.is_(None),
+        )
+        .first()
+    )
+    if manual_row is not None:
+        manual_row.content = content
+        manual_row.updated_at = now
+        entry.active_branch_id = normalized_branch_id
+        entry.last_updated = now
+        db.flush()
+        return _serialize_manual_memory(manual_row), None
+
+    message_row = (
+        db.query(ChatHistoryMessage)
+        .filter(
+            *_branch_message_filter(entry, normalized_branch_id),
+            ChatHistoryMessage.message_id == memory_id,
+            ChatHistoryMessage.role.in_(["user", "assistant"]),
+            ChatHistoryMessage.is_pinned.is_(True),
+        )
+        .order_by(ChatHistoryMessage.created_seq.asc())
+        .first()
+    )
+    if message_row is None:
+        return None, "MEMORY_NOT_FOUND"
+
+    override = (
+        db.query(ChatPinnedMemory)
+        .filter(
+            *_branch_memory_filter(entry, normalized_branch_id),
+            ChatPinnedMemory.source_message_id == memory_id,
+        )
+        .first()
+    )
+    if override is None:
+        override = ChatPinnedMemory(
+            chat_id=entry.chat_id,
+            branch_id=normalized_branch_id,
+            memory_id=generate_pinned_memory_id(),
+            source_message_id=memory_id,
+            content=content,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(override)
+    else:
+        override.content = content
+        override.updated_at = now
+
+    entry.active_branch_id = normalized_branch_id
+    entry.last_updated = now
+    db.flush()
+
+    serialized = _serialize_stored_message(message_row, entry.user_id)
+    if serialized is None:
+        return None, "MEMORY_NOT_FOUND"
+    return _serialize_pinned_memory_override(serialized, content), None
+
+
+def delete_chat_history_manual_memory(
+    db: Session,
+    *,
+    entry: ChatHistory,
+    branch_id: str,
+    memory_id: str,
+) -> tuple[bool, int, str | None]:
+    _ensure_chat_history_store(db, entry)
+    normalized_branch_id = branch_id.strip()
+    if not _branch_exists(db, entry, normalized_branch_id):
+        return False, 0, "BRANCH_NOT_FOUND"
+
+    manual_row = (
+        db.query(ChatPinnedMemory)
+        .filter(
+            *_branch_memory_filter(entry, normalized_branch_id),
+            ChatPinnedMemory.memory_id == memory_id,
+            ChatPinnedMemory.source_message_id.is_(None),
+        )
+        .first()
+    )
+    if manual_row is None:
+        return False, _count_branch_pinned_memories(db, entry, normalized_branch_id), "MEMORY_NOT_FOUND"
+
+    db.delete(manual_row)
+    now = datetime.now(UTC)
+    entry.active_branch_id = normalized_branch_id
+    entry.last_updated = now
+    db.flush()
+    return True, _count_branch_pinned_memories(db, entry, normalized_branch_id), None
+
+
+PINNED_MEMORY_PROMPT_HEADER = "[记忆槽]"
+PINNED_MEMORY_PROMPT_INSTRUCTION = "以下是用户保存在记忆槽中的内容，请在后续回复中始终参考并遵守："
+
+
+def build_pinned_memory_prompt_content(memory_contents: list[str]) -> str:
+    if not memory_contents:
+        return ""
+    lines = [PINNED_MEMORY_PROMPT_HEADER, PINNED_MEMORY_PROMPT_INSTRUCTION]
+    for content in memory_contents:
+        normalized = normalize_pinned_memory_content(content)
+        if normalized:
+            lines.append(f"- {normalized}")
+    if len(lines) == 2:
+        return ""
+    return "\n".join(lines)
+
+
+def _fetch_branch_prompt_memories(
+    db: Session,
+    entry: ChatHistory,
+    branch_id: str,
+) -> tuple[list[str], set[str]]:
+    """Return (prompt contents, pinned transcript message ids) for a branch.
+
+    Pinned transcript messages are read straight from their rows so memories far
+    above the recent message window are still available to the prompt. An edited
+    memory overrides the original content; manual memories follow in creation
+    order.
+    """
+    pinned_rows = (
+        db.query(ChatHistoryMessage)
+        .filter(
+            *_branch_message_filter(entry, branch_id),
+            ChatHistoryMessage.role.in_(["user", "assistant"]),
+            ChatHistoryMessage.is_pinned.is_(True),
+        )
+        .order_by(ChatHistoryMessage.created_seq.asc(), ChatHistoryMessage.id.asc())
+        .all()
+    )
+    overrides = {
+        row.source_message_id: row.content
+        for row in (
+            db.query(ChatPinnedMemory)
+            .filter(
+                *_branch_memory_filter(entry, branch_id),
+                ChatPinnedMemory.source_message_id.isnot(None),
+            )
+            .all()
+        )
+    }
+    pinned_message_ids: set[str] = set()
+    contents: list[str] = []
+    for row in pinned_rows:
+        message_id = row.message_id or generate_chat_message_id()
+        pinned_message_ids.add(message_id)
+        contents.append(overrides.get(message_id, row.content))
+
+    manual_rows = (
+        db.query(ChatPinnedMemory)
+        .filter(
+            *_branch_memory_filter(entry, branch_id),
+            ChatPinnedMemory.source_message_id.is_(None),
+        )
+        .order_by(ChatPinnedMemory.created_at.asc(), ChatPinnedMemory.id.asc())
+        .all()
+    )
+    contents.extend(row.content for row in manual_rows)
+    return contents, pinned_message_ids
+
+
+def _attach_pinned_memories_to_system_messages(
+    system_messages: list[dict[str, Any]],
+    memory_contents: list[str],
+) -> list[dict[str, Any]]:
+    memory_prompt = build_pinned_memory_prompt_content(memory_contents)
+    if not memory_prompt:
+        return list(system_messages)
+
+    prompt_messages = [dict(message) for message in system_messages if isinstance(message, dict)]
+    for message in prompt_messages:
+        if str(message.get("role") or "").strip().lower() == "system":
+            existing = message.get("content")
+            message["content"] = f"{existing.rstrip()}\n\n{memory_prompt}" if isinstance(existing, str) and existing.strip() else memory_prompt
+            return prompt_messages
+
+    prompt_messages.insert(0, {"role": "system", "content": memory_prompt})
+    return prompt_messages
 
 
 def resolve_chat_history_branch_divergent_message_id(
@@ -609,6 +957,7 @@ def _build_chat_history_payload_from_store(
                 "oldest_seq": branch_messages[0].created_seq if branch_messages else None,
                 "has_more": has_more,
                 "pinned_messages": _fetch_branch_pinned_messages(db, entry, branch.branch_id),
+                "manual_memories": _fetch_branch_manual_memories(db, entry, branch.branch_id),
                 "messages": serialized_messages,
             }
         )
@@ -876,9 +1225,32 @@ def build_chat_turn_context(
         full_messages = [*system_messages, *stored_messages]
         omitted_count = 0
 
+    # Pinned memories travel in the system prompt rather than as conversation
+    # turns: a pin may be older than the recent window, while edited pins keep
+    # their memory-only text and never rewrite the transcript bubble.
+    memory_contents, pinned_message_ids = _fetch_branch_prompt_memories(
+        db, entry, resolved_branch_id
+    )
+    if pinned_message_ids:
+        stored_ids = {
+            message.get("message_id")
+            for message in stored_messages
+            if isinstance(message.get("message_id"), str)
+        }
+        pinned_outside_window = len(pinned_message_ids - stored_ids)
+        stored_messages = [
+            message
+            for message in stored_messages
+            if message.get("message_id") not in pinned_message_ids
+        ]
+        omitted_count = max(0, omitted_count - pinned_outside_window)
+    prompt_system_messages = _attach_pinned_memories_to_system_messages(
+        system_messages, memory_contents
+    )
+
     # The one selection every entrance shares.
     selected, trimmed_count = select_recent_messages(
-        [*system_messages, *stored_messages],
+        [*prompt_system_messages, *stored_messages],
         token_budget=token_budget,
         image_tokens_per_image=image_tokens_per_image,
     )
@@ -1056,6 +1428,32 @@ def _sync_chat_history_store(
             )
             db.add(target)
             db.flush()
+            existing_by_id[branch_id] = target
+            parent_branch_id = branch.get("parent_branch_id")
+            if isinstance(parent_branch_id, str) and parent_branch_id and parent_branch_id != branch_id:
+                # A forked branch inherits the pinned memories visible at the
+                # fork point; later edits on either branch stay independent.
+                parent_memories = (
+                    db.query(ChatPinnedMemory)
+                    .filter(
+                        ChatPinnedMemory.chat_id == entry.chat_id,
+                        ChatPinnedMemory.branch_id == parent_branch_id,
+                    )
+                    .order_by(ChatPinnedMemory.id.asc())
+                    .all()
+                )
+                for memory in parent_memories:
+                    db.add(
+                        ChatPinnedMemory(
+                            chat_id=entry.chat_id,
+                            branch_id=branch_id,
+                            memory_id=memory.memory_id,
+                            source_message_id=memory.source_message_id,
+                            content=memory.content,
+                            created_at=memory.created_at,
+                            updated_at=now,
+                        )
+                    )
         else:
             target.parent_branch_id = branch.get("parent_branch_id")
             target.parent_message_id = branch.get("parent_message_id")
@@ -1234,6 +1632,7 @@ def fetch_chat_history_branch_page(
         "oldest_seq": rows[0].created_seq if rows else None,
         "has_more": has_more,
         "pinned_messages": _fetch_branch_pinned_messages(db, entry, branch_id),
+        "manual_memories": _fetch_branch_manual_memories(db, entry, branch_id),
         "messages": [
             message
             for message in (_serialize_stored_message(row, entry.user_id) for row in rows)
@@ -1849,15 +2248,7 @@ def toggle_chat_history_message_pin(
     _ensure_chat_history_store(db, entry)
     normalized_branch_id = branch_id.strip()
 
-    branch_exists = (
-        db.query(ChatHistoryBranch.id)
-        .filter(
-            ChatHistoryBranch.chat_id == entry.chat_id,
-            ChatHistoryBranch.branch_id == normalized_branch_id,
-        )
-        .first()
-    )
-    if not branch_exists:
+    if not _branch_exists(db, entry, normalized_branch_id):
         return False, 0, "BRANCH_NOT_FOUND"
 
     target_message = (
@@ -1889,36 +2280,23 @@ def toggle_chat_history_message_pin(
         return False, 0, "MESSAGE_NOT_FOUND"
 
     if is_pinned and not bool(target_message.is_pinned):
-        pinned_count = (
-            db.query(func.count(ChatHistoryMessage.id))
-            .filter(
-                ChatHistoryMessage.chat_id == entry.chat_id,
-                ChatHistoryMessage.branch_id == normalized_branch_id,
-                ChatHistoryMessage.role.in_(["user", "assistant"]),
-                ChatHistoryMessage.is_pinned == True,  # noqa: E712
-            )
-            .scalar()
-            or 0
-        )
+        pinned_count = _count_branch_pinned_memories(db, entry, normalized_branch_id)
         if pinned_count >= max_pinned_memories:
             return False, pinned_count, "PIN_LIMIT_REACHED"
 
     target_message.message_id = message_id
+    was_pinned = bool(target_message.is_pinned)
     target_message.is_pinned = bool(is_pinned)
     entry.active_branch_id = normalized_branch_id
     entry.last_updated = datetime.now(UTC)
 
-    pinned_count_after = (
-        db.query(func.count(ChatHistoryMessage.id))
-        .filter(
-            ChatHistoryMessage.chat_id == entry.chat_id,
-            ChatHistoryMessage.branch_id == normalized_branch_id,
-            ChatHistoryMessage.role.in_(["user", "assistant"]),
-            ChatHistoryMessage.is_pinned == True,  # noqa: E712
-        )
-        .scalar()
-        or 0
-    )
+    if was_pinned and not is_pinned:
+        # Removing a pin also discards any memory-only edit made for it.
+        db.query(ChatPinnedMemory).filter(
+            *_branch_memory_filter(entry, normalized_branch_id),
+            ChatPinnedMemory.source_message_id == message_id,
+        ).delete(synchronize_session=False)
 
+    pinned_count_after = _count_branch_pinned_memories(db, entry, normalized_branch_id)
     db.flush()
     return True, pinned_count_after, None

@@ -6,6 +6,9 @@ const createChatRuntimeState = () => ({
   // window may not contain them, so they are kept apart from `messages` and
   // merged only where the pin list is built.
   storedPinnedMessages: [],
+  // Manually entered (or server-persisted) standalone memories for the active
+  // branch. Pinned transcript copies live in storedPinnedMessages above.
+  storedManualMemories: [],
   // The list subscribes to row structure; each bubble subscribes to its own
   // message so content chunks do not re-render the list.
   messageList: [],
@@ -17,7 +20,7 @@ const createChatRuntimeState = () => ({
 
 export function createChatRuntimeStore() {
   let state = createChatRuntimeState();
-  const listeners = new Map(['messages', 'messageList', 'contextUsageMessages', 'sendStatus', 'serverContextWindowUsage', 'storedPinnedMessages']
+  const listeners = new Map(['messages', 'messageList', 'contextUsageMessages', 'sendStatus', 'serverContextWindowUsage', 'storedPinnedMessages', 'storedManualMemories']
     .map((key) => [key, new Set()]));
   const messageListeners = new Map();
   let messagesById = new Map();

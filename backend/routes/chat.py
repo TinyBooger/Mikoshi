@@ -51,6 +51,11 @@ from utils.chat_history_utils import (
     restore_chat_history_group_to_recent,
     set_chat_history_active_branch_for_entry,
     toggle_chat_history_message_pin,
+    MAX_PINNED_MEMORY_LENGTH,
+    normalize_pinned_memory_content,
+    create_chat_history_manual_memory,
+    update_chat_history_pinned_memory,
+    delete_chat_history_manual_memory,
     prune_chat_history,
 )
 import uuid
@@ -2062,7 +2067,7 @@ async def pin_chat_message(request: Request, current_user: User = Depends(get_cu
             return JSONResponse(
                 content={
                     "error": "MEMORY_PIN_LIMIT_REACHED",
-                    "message": f"You can pin up to {MAX_PINNED_MEMORIES} memories per chat.",
+                    "message": f"You can keep up to {MAX_PINNED_MEMORIES} memory slots per chat.",
                     "max_pinned_memories": MAX_PINNED_MEMORIES,
                 },
                 status_code=400,
@@ -2078,6 +2083,178 @@ async def pin_chat_message(request: Request, current_user: User = Depends(get_cu
         "is_pinned": is_pinned,
         "branch_id": branch_id,
         "pinned_messages_count": pin_result[1],
+    }
+
+
+def _memory_validation_error(content: str):
+    if not content:
+        return JSONResponse(
+            content={"error": "MEMORY_CONTENT_REQUIRED", "message": "记忆槽内容不能为空。"},
+            status_code=400,
+        )
+    if len(content) > MAX_PINNED_MEMORY_LENGTH:
+        return JSONResponse(
+            content={
+                "error": "MEMORY_CONTENT_TOO_LONG",
+                "message": f"每个记忆槽最多 {MAX_PINNED_MEMORY_LENGTH} 个字符。",
+                "max_memory_length": MAX_PINNED_MEMORY_LENGTH,
+            },
+            status_code=400,
+        )
+    return None
+
+
+def _memory_limit_error():
+    return JSONResponse(
+        content={
+            "error": "MEMORY_PIN_LIMIT_REACHED",
+            "message": f"每个对话最多可使用 {MAX_PINNED_MEMORIES} 个记忆槽。",
+            "max_pinned_memories": MAX_PINNED_MEMORIES,
+        },
+        status_code=400,
+    )
+
+
+@router.post("/api/chat/memories")
+async def create_chat_memory(request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        data = await request.json()
+    except ClientDisconnect:
+        return Response(status_code=499)
+
+    chat_id = data.get("chat_id")
+    branch_id = data.get("branch_id")
+    content = normalize_pinned_memory_content(data.get("content"))
+
+    if not isinstance(chat_id, str) or not chat_id.strip():
+        return JSONResponse(content={"error": "Missing chat_id"}, status_code=400)
+    validation_error = _memory_validation_error(content)
+    if validation_error is not None:
+        return validation_error
+
+    entry = fetch_chat_history_entry(db, current_user.id, chat_id.strip())
+    if not entry:
+        return JSONResponse(content={"error": "Chat not found"}, status_code=404)
+
+    if not isinstance(branch_id, str) or not branch_id.strip():
+        branch_id = resolve_chat_history_active_branch_id(db, entry)
+    else:
+        branch_id = branch_id.strip()
+
+    memory, count, error_code = create_chat_history_manual_memory(
+        db,
+        entry=entry,
+        branch_id=branch_id,
+        content=content,
+        max_pinned_memories=MAX_PINNED_MEMORIES,
+    )
+    if memory is None:
+        if error_code == "PIN_LIMIT_REACHED":
+            return _memory_limit_error()
+        return JSONResponse(content={"error": "Branch not found"}, status_code=404)
+
+    db.commit()
+    return {
+        "status": "success",
+        "chat_id": chat_id.strip(),
+        "branch_id": branch_id,
+        "memory": memory,
+        "pinned_memories_count": count,
+    }
+
+
+@router.put("/api/chat/memories/{memory_id}")
+async def update_chat_memory(memory_id: str, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        data = await request.json()
+    except ClientDisconnect:
+        return Response(status_code=499)
+
+    chat_id = data.get("chat_id")
+    branch_id = data.get("branch_id")
+    content = normalize_pinned_memory_content(data.get("content"))
+
+    if not isinstance(chat_id, str) or not chat_id.strip():
+        return JSONResponse(content={"error": "Missing chat_id"}, status_code=400)
+    if not isinstance(memory_id, str) or not memory_id.strip():
+        return JSONResponse(content={"error": "Missing memory_id"}, status_code=400)
+    validation_error = _memory_validation_error(content)
+    if validation_error is not None:
+        return validation_error
+
+    entry = fetch_chat_history_entry(db, current_user.id, chat_id.strip())
+    if not entry:
+        return JSONResponse(content={"error": "Chat not found"}, status_code=404)
+
+    if not isinstance(branch_id, str) or not branch_id.strip():
+        branch_id = resolve_chat_history_active_branch_id(db, entry)
+    else:
+        branch_id = branch_id.strip()
+
+    memory, error_code = update_chat_history_pinned_memory(
+        db,
+        entry=entry,
+        branch_id=branch_id,
+        memory_id=memory_id.strip(),
+        content=content,
+    )
+    if memory is None:
+        return JSONResponse(
+            content={"error": "Memory not found in chat" if error_code == "MEMORY_NOT_FOUND" else "Branch not found"},
+            status_code=404,
+        )
+
+    db.commit()
+    return {
+        "status": "success",
+        "chat_id": chat_id.strip(),
+        "branch_id": branch_id,
+        "memory": memory,
+    }
+
+
+@router.delete("/api/chat/memories/{memory_id}")
+async def delete_chat_memory(
+    memory_id: str,
+    request: Request,
+    chat_id: str | None = None,
+    branch_id: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not isinstance(chat_id, str) or not chat_id.strip():
+        return JSONResponse(content={"error": "Missing chat_id"}, status_code=400)
+    if not isinstance(memory_id, str) or not memory_id.strip():
+        return JSONResponse(content={"error": "Missing memory_id"}, status_code=400)
+
+    entry = fetch_chat_history_entry(db, current_user.id, chat_id.strip())
+    if not entry:
+        return JSONResponse(content={"error": "Chat not found"}, status_code=404)
+
+    if not isinstance(branch_id, str) or not branch_id.strip():
+        branch_id = resolve_chat_history_active_branch_id(db, entry)
+    else:
+        branch_id = branch_id.strip()
+
+    deleted, count, error_code = delete_chat_history_manual_memory(
+        db,
+        entry=entry,
+        branch_id=branch_id,
+        memory_id=memory_id.strip(),
+    )
+    if not deleted:
+        return JSONResponse(
+            content={"error": "Memory not found in chat" if error_code == "MEMORY_NOT_FOUND" else "Branch not found"},
+            status_code=404,
+        )
+
+    db.commit()
+    return {
+        "status": "success",
+        "chat_id": chat_id.strip(),
+        "branch_id": branch_id,
+        "memory_id": memory_id.strip(),
+        "pinned_memories_count": count,
     }
 
 
