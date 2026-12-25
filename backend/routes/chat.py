@@ -56,7 +56,6 @@ from utils.chat_history_utils import (
     create_chat_history_manual_memory,
     update_chat_history_pinned_memory,
     delete_chat_history_manual_memory,
-    prune_chat_history,
 )
 import uuid
 import json
@@ -582,7 +581,6 @@ def _persist_chat_history_turn(
         if persona_id is not None:
             existing_entry.persona_id = persona_id
 
-        prune_chat_history(db_session, current_user_id, auto_commit=False)
         db_session.flush()
         return existing_entry, saved_branch, True
 
@@ -1852,24 +1850,13 @@ def import_chat(
             user_id=current_user.id,
             chat_id=chat_id,
             payload=payload,
-            prune=False,
         )
         upsert_elapsed = time.perf_counter() - upsert_started
 
-        # Serialize before pruning: the commit inside prune would expire `entry`.
         serialized_entry = serialize_chat_history_entry(
             entry,
             message_limit=IMPORT_RESPONSE_MESSAGE_LIMIT,
         )
-
-        # The import is already committed, so a prune failure must not fail it.
-        prune_started = time.perf_counter()
-        try:
-            prune_chat_history(db, current_user.id, auto_commit=True)
-        except Exception:
-            db.rollback()
-            logger.exception("import_chat: prune failed; import itself was committed")
-        prune_elapsed = time.perf_counter() - prune_started
 
         audit_request(
             request,
@@ -1879,13 +1866,12 @@ def import_chat(
         )
 
         logger.info(
-            "import_chat: chat_id=%s size=%d messages=%d parse=%.3fs upsert=%.3fs prune=%.3fs total=%.3fs",
+            "import_chat: chat_id=%s size=%d messages=%d parse=%.3fs upsert=%.3fs total=%.3fs",
             chat_id,
             size,
             len(messages),
             parse_elapsed,
             upsert_elapsed,
-            prune_elapsed,
             time.perf_counter() - import_started,
         )
 

@@ -26,7 +26,7 @@ Major database migrations and implementation changes for Mikoshi. Run migrations
 
 ## Chat History Migration
 - Split users.chat_history JSONB into chat_histories table for better organization and performance.
-- Backend utilities for fetching, updating, and pruning chat history.
+- Backend utilities for fetching and updating chat history. Chats are retained without a per-user session count limit.
 
 ## Chat Message Store (one row per message)
 - Transcripts live in `chat_history_messages` (`chat_id`, `branch_id`, `created_seq`, `message_id`, `role`, `content`, `usage`, `is_pinned`, `created_at`), one row per message, with branches in `chat_history_branches`. `chat_histories` holds chat metadata only.

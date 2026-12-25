@@ -2118,40 +2118,14 @@ def restore_chat_history_group_to_recent(db: Session, user_id: str, entry: ChatH
     return updated
 
 
-def prune_chat_history(db: Session, user_id: str, limit: int = 30, auto_commit: bool = True) -> None:
-    """Keep only the newest `limit` entries for the user."""
-    # Only the primary keys are read here: the chats are deleted wholesale, and
-    # hydrating them would load rows this function never inspects.
-    extra_ids = [
-        row[0]
-        for row in (
-            db.query(ChatHistory.id)
-            .filter(ChatHistory.user_id == user_id)
-            .order_by(ChatHistory.last_updated.desc(), ChatHistory.id.desc())
-            .offset(limit)
-            .all()
-        )
-    ]
-    if not extra_ids:
-        return
-
-    # Branches and message rows are removed by the tables' ON DELETE CASCADE.
-    db.query(ChatHistory).filter(ChatHistory.id.in_(extra_ids)).delete(synchronize_session=False)
-
-    if auto_commit:
-        db.commit()
-
-
 def upsert_chat_history_entry(
     db: Session,
     *,
     user_id: str,
     chat_id: str,
     payload: dict,
-    limit: int = 30,
-    prune: bool = True,
 ) -> ChatHistory:
-    """Insert or update a chat history entry, then enforce the per-user limit."""
+    """Insert or update a chat history entry without trimming older chats."""
     entry = fetch_chat_history_entry(db, user_id, chat_id)
     now = datetime.now(UTC)
     normalized_payload = (
@@ -2198,8 +2172,6 @@ def upsert_chat_history_entry(
     db.flush()
     if normalized_payload is not None:
         _sync_chat_history_store(db, entry, normalized_payload, payload_is_normalized=True)
-    if prune:
-        prune_chat_history(db, user_id, limit, auto_commit=False)
     db.commit()
     db.refresh(entry)
     return entry
