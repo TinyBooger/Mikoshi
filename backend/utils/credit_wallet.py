@@ -5,15 +5,29 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from models import User, UserCreditWalletLedger
+from models import PaymentOrder, User, UserCreditWalletLedger
 
 SIGNUP_BONUS_CREDITS = float(os.getenv("SIGNUP_BONUS_CREDITS", "200"))
+
+FIRST_PURCHASE_TOPUP_PACKAGE_ID = "topup_first_2000"
 
 DEFAULT_CREDIT_TOPUP_PACKAGES = [
     {"id": "topup_2000", "credits": 2000, "price_cny": 6, "label": "入门"},
     {"id": "topup_8000", "credits": 8000, "price_cny": 18, "label": "热门"},
     {"id": "topup_15000", "credits": 15000, "price_cny": 30, "label": "超值"},
 ]
+
+FIRST_PURCHASE_TOPUP_PACKAGE = {
+    "id": FIRST_PURCHASE_TOPUP_PACKAGE_ID,
+    "credits": 2000,
+    "price_cny": 1,
+    "original_price_cny": 6,
+    "label": "入门",
+    "badge": "首购专享",
+    "discount_label": "1.7折",
+    "first_purchase_only": True,
+    "replaces_package_id": "topup_2000",
+}
 
 
 def _normalize_package(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -57,11 +71,98 @@ def _serialize_packages(packages: list[dict[str, Any]]) -> str:
 
 # -- Credit top-up packages (new) --------------------------------------------------
 
-def get_credit_topup_packages(db: Session, *, ensure_default: bool = True) -> list[dict[str, Any]]:
-    """Return the list of credit (点数) top-up packages."""
+def is_first_purchase_eligible(db: Session, user_id: str | None) -> bool:
+    """Return whether a user can still claim the one-time first-purchase top-up offer."""
+    if not user_id:
+        return False
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        return False
+    return _user_is_first_purchase_eligible(db, user)
+
+
+def _user_is_first_purchase_eligible(db: Session, user: User) -> bool:
+    # Only successful credit top-up orders disqualify. Pro upgrades don't count,
+    # and non-purchase grants (signup/invite bonuses, admin gifts) also land in
+    # purchased_credits_bought_total, so that counter can't be used here.
+    completed_order = (
+        db.query(PaymentOrder.out_trade_no)
+        .filter(
+            PaymentOrder.user_id == user.id,
+            PaymentOrder.status == "success",
+            PaymentOrder.order_type != "pro_upgrade",
+        )
+        .first()
+    )
+    return completed_order is None
+
+
+def claim_first_purchase_eligibility(db: Session, user_id: str | None) -> bool:
+    """Lock the user row and re-check eligibility so only one first-purchase order can settle."""
+    if not user_id:
+        return False
+
+    user = (
+        db.query(User)
+        .filter(User.id == user_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if not user:
+        return False
+    return _user_is_first_purchase_eligible(db, user)
+
+
+def _all_credit_topup_packages() -> list[dict[str, Any]]:
     packages = [dict(item) for item in DEFAULT_CREDIT_TOPUP_PACKAGES]
-    packages.sort(key=lambda item: item["credits"])
+    packages.append(dict(FIRST_PURCHASE_TOPUP_PACKAGE))
+    packages.sort(key=lambda item: (item["credits"], item["price_cny"]))
     return packages
+
+
+def get_credit_topup_packages(
+    db: Session,
+    *,
+    user_id: str | None = None,
+    ensure_default: bool = True,
+) -> list[dict[str, Any]]:
+    """Return the credit (点数) top-up packages for a user.
+
+    Eligible first-time buyers see the ¥1 first-purchase package in place of
+    the regular ¥6 entry package.
+    """
+    eligible = is_first_purchase_eligible(db, user_id)
+    packages: list[dict[str, Any]] = []
+    replaced_entry = False
+
+    for item in DEFAULT_CREDIT_TOPUP_PACKAGES:
+        if eligible and item["id"] == FIRST_PURCHASE_TOPUP_PACKAGE["replaces_package_id"]:
+            packages.append(dict(FIRST_PURCHASE_TOPUP_PACKAGE))
+            replaced_entry = True
+            continue
+        packages.append(dict(item))
+
+    if eligible and not replaced_entry:
+        packages.append(dict(FIRST_PURCHASE_TOPUP_PACKAGE))
+
+    packages.sort(key=lambda item: (item["credits"], item["price_cny"]))
+    return packages
+
+
+def validate_credit_topup_package_for_user(
+    db: Session,
+    package: dict[str, Any],
+    user_id: str | None,
+) -> str | None:
+    """Return an error message when the package is not purchasable by this user."""
+    eligible = is_first_purchase_eligible(db, user_id)
+    if package.get("first_purchase_only") and not eligible:
+        return "首购优惠仅限首次购买用户"
+    if eligible and package["id"] == FIRST_PURCHASE_TOPUP_PACKAGE["replaces_package_id"]:
+        return "您符合首购优惠条件，请选择￥1首购充值包"
+    return None
 
 
 def get_credit_topup_package_by_id(db: Session, package_id: str) -> dict[str, Any] | None:
@@ -69,9 +170,9 @@ def get_credit_topup_package_by_id(db: Session, package_id: str) -> dict[str, An
     if not normalized_id:
         return None
 
-    for package in get_credit_topup_packages(db):
+    for package in _all_credit_topup_packages():
         if package["id"] == normalized_id:
-            return package
+            return dict(package)
     return None
 
 
@@ -81,9 +182,9 @@ def get_credit_topup_package_by_amount(db: Session, amount: float, tolerance: fl
     except (TypeError, ValueError):
         return None
 
-    for package in get_credit_topup_packages(db):
+    for package in _all_credit_topup_packages():
         if abs(float(package["price_cny"]) - amount_value) <= tolerance:
-            return package
+            return dict(package)
     return None
 
 

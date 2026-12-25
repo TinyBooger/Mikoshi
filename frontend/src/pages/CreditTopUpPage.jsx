@@ -5,6 +5,7 @@ import PageWrapper from '../components/PageWrapper';
 import { AuthContext } from '../components/AuthProvider';
 import { useToast } from '../components/ToastProvider';
 import { formatCompactTokenCount, formatCreditCount } from '../utils/creditDisplay';
+import { formatCny, getTopUpDiscount } from '../utils/topupPackageDisplay';
 import WeChatPayModal from '../components/WeChatPayModal';
 
 function isMobileBrowser() {
@@ -66,7 +67,9 @@ export default function CreditTopUpPage() {
     const fetchPackages = async () => {
       setLoadingPackages(true);
       try {
-        const response = await fetch(`${window.API_BASE_URL}/api/alipay/credit-packages`);
+        const response = await fetch(`${window.API_BASE_URL}/api/alipay/credit-packages`, {
+          headers: sessionToken ? { Authorization: sessionToken } : undefined,
+        });
         if (!response.ok) {
           throw new Error('Failed to load token packages');
         }
@@ -89,19 +92,26 @@ export default function CreditTopUpPage() {
     return () => {
       cancelled = true;
     };
-  }, [toast]);
+  }, [toast, sessionToken]);
 
   useEffect(() => {
-    if (packages.length > 0 && selectedPackageId === null) {
-      const sorted = [...packages].sort((a, b) => Number(a.credits || 0) - Number(b.credits || 0));
-      setSelectedPackageId(sorted[0]?.id ?? null);
-    }
+    if (packages.length === 0) return;
+    if (selectedPackageId && packages.some((pkg) => pkg.id === selectedPackageId)) return;
+
+    const sorted = [...packages].sort((a, b) => Number(a.credits || 0) - Number(b.credits || 0));
+    setSelectedPackageId(sorted[0]?.id ?? null);
   }, [packages, selectedPackageId]);
 
   const sortedPackages = useMemo(
     () => [...packages].sort((a, b) => Number(a.credits || 0) - Number(b.credits || 0)),
     [packages]
   );
+
+  const selectedPackage = useMemo(
+    () => sortedPackages.find((pkg) => pkg.id === selectedPackageId) || null,
+    [sortedPackages, selectedPackageId]
+  );
+  const selectedPackageDiscount = getTopUpDiscount(selectedPackage);
 
   const getLocalizedPackageLabel = (label) => {
     const normalized = String(label || '').trim().toLowerCase();
@@ -247,6 +257,7 @@ export default function CreditTopUpPage() {
                   const isPopular = Number(pkg.credits || 0) === 8000;
                   const isBestValue = Number(pkg.credits || 0) === 15000;
                   const isSelected = selectedPackageId === pkg.id;
+                  const discount = getTopUpDiscount(pkg);
                   return (
                     <div key={pkg.id} className="col-12 col-md-6 col-lg-4">
                       <div
@@ -268,13 +279,31 @@ export default function CreditTopUpPage() {
                           transition: 'transform 0.16s ease, border 0.16s ease, box-shadow 0.16s ease',
                           transform: isSelected ? 'translateY(-2px)' : 'translateY(0)',
                           padding: '0.8rem 0.9rem',
-                          minHeight: '110px',
+                          minHeight: '132px',
                           display: 'flex',
                           flexDirection: 'column',
                           justifyContent: 'center',
                         }}
                       >
-                        {isPopular && (
+                        {discount && (
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: -10,
+                              right: 16,
+                              background: '#ef4444',
+                              color: '#fff',
+                              padding: '0.2rem 0.6rem',
+                              borderRadius: 999,
+                              fontSize: '0.72rem',
+                              fontWeight: 800,
+                              boxShadow: '0 3px 8px rgba(239, 68, 68, 0.25)',
+                            }}
+                          >
+                            {discount.badge}
+                          </div>
+                        )}
+                        {isPopular && !discount && (
                           <div
                             style={{
                               position: 'absolute',
@@ -291,7 +320,7 @@ export default function CreditTopUpPage() {
                             最受欢迎
                           </div>
                         )}
-                        {isBestValue && !isPopular && (
+                        {isBestValue && !isPopular && !discount && (
                           <div
                             style={{
                               position: 'absolute',
@@ -314,9 +343,38 @@ export default function CreditTopUpPage() {
                         <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '1.2rem', lineHeight: 1.2 }}>
                           {formatCompactTokenCount(Number(pkg.credits || 0))}
                         </div>
-                        <div style={{ fontWeight: 700, color: '#16a34a', fontSize: '1rem', marginTop: '0.25rem' }}>
-                          ¥{Number(pkg.price_cny || 0).toFixed(2)}
+                        <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+                          <span style={{ fontWeight: 800, color: '#16a34a', fontSize: '1rem' }}>
+                            {formatCny(pkg.price_cny)}
+                          </span>
+                          {discount && (
+                            <span
+                              aria-label={`原价 ${formatCny(discount.originalPrice)}`}
+                              style={{ color: '#9ca3af', textDecoration: 'line-through', fontSize: '0.82rem', fontWeight: 600 }}
+                            >
+                              {formatCny(discount.originalPrice)}
+                            </span>
+                          )}
+                          {discount && (
+                            <span
+                              style={{
+                                background: '#fee2e2',
+                                color: '#dc2626',
+                                borderRadius: 999,
+                                padding: '0.08rem 0.42rem',
+                                fontSize: '0.7rem',
+                                fontWeight: 800,
+                              }}
+                            >
+                              {discount.discountLabel}
+                            </span>
+                          )}
                         </div>
+                        {discount && (
+                          <div style={{ color: '#dc2626', fontSize: '0.74rem', fontWeight: 700, marginTop: '0.18rem' }}>
+                            立省 {formatCny(discount.savings)}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -390,6 +448,12 @@ export default function CreditTopUpPage() {
 
             {/* Purchase Button */}
             <div className="text-center mt-4 mb-3">
+              {selectedPackageDiscount && (
+                <div className="mb-2" style={{ color: '#dc2626', fontSize: '0.9rem', fontWeight: 800 }}>
+                  {selectedPackageDiscount.badge}：原价 {formatCny(selectedPackageDiscount.originalPrice)}，现价 {formatCny(selectedPackageDiscount.price)}
+                  （{selectedPackageDiscount.discountLabel}，立省 {formatCny(selectedPackageDiscount.savings)}）
+                </div>
+              )}
               <button
                 className="btn btn-lg fw-bold px-5 py-3 shadow"
                 style={{ ...primaryButtonStyle, borderRadius: '16px', fontSize: '1.05rem', padding: '0.8rem 2.4rem' }}

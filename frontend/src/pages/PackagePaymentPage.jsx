@@ -5,6 +5,7 @@ import PageWrapper from '../components/PageWrapper';
 import { AuthContext } from '../components/AuthProvider';
 import { useToast } from '../components/ToastProvider';
 import { formatCompactTokenCount, formatCreditCount } from '../utils/creditDisplay';
+import { formatCny, getTopUpDiscount } from '../utils/topupPackageDisplay';
 import WeChatPayModal from '../components/WeChatPayModal';
 
 function isMobileBrowser() {
@@ -68,7 +69,9 @@ export default function PackagePaymentPage() {
     const fetchPackages = async () => {
       setLoadingPackages(true);
       try {
-        const response = await fetch(`${window.API_BASE_URL}/api/alipay/credit-packages`);
+        const response = await fetch(`${window.API_BASE_URL}/api/alipay/credit-packages`, {
+          headers: sessionToken ? { Authorization: sessionToken } : undefined,
+        });
         if (!response.ok) {
           throw new Error('Failed to load token packages');
         }
@@ -91,13 +94,14 @@ export default function PackagePaymentPage() {
     return () => {
       cancelled = true;
     };
-  }, [toast]);
+  }, [toast, sessionToken]);
 
   useEffect(() => {
-    if (packages.length > 0 && selectedPackageId === null) {
-      const sorted = [...packages].sort((a, b) => Number(a.credits || 0) - Number(b.credits || 0));
-      setSelectedPackageId(sorted[0]?.id ?? null);
-    }
+    if (packages.length === 0) return;
+    if (selectedPackageId && packages.some((pkg) => pkg.id === selectedPackageId)) return;
+
+    const sorted = [...packages].sort((a, b) => Number(a.credits || 0) - Number(b.credits || 0));
+    setSelectedPackageId(sorted[0]?.id ?? null);
   }, [packages, selectedPackageId]);
 
   const sortedPackages = useMemo(
@@ -109,6 +113,7 @@ export default function PackagePaymentPage() {
     () => sortedPackages.find((p) => p.id === selectedPackageId) || null,
     [sortedPackages, selectedPackageId]
   );
+  const selectedPackageDiscount = getTopUpDiscount(selectedPackage);
 
   const handlePurchase = async () => {
     if (!userData || !sessionToken) {
@@ -242,8 +247,27 @@ export default function PackagePaymentPage() {
                       boxShadow: '0 6px 14px rgba(95, 86, 127, 0.14)',
                       padding: '1rem 1.2rem',
                       textAlign: 'center',
+                      position: 'relative',
                     }}
                   >
+                    {selectedPackageDiscount && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: -10,
+                          right: 16,
+                          background: '#ef4444',
+                          color: '#fff',
+                          padding: '0.2rem 0.6rem',
+                          borderRadius: 999,
+                          fontSize: '0.72rem',
+                          fontWeight: 800,
+                          boxShadow: '0 3px 8px rgba(239, 68, 68, 0.25)',
+                        }}
+                      >
+                        {selectedPackageDiscount.badge}
+                      </div>
+                    )}
                     <div style={{ color: '#64748b', fontWeight: 700, fontSize: '0.8rem', marginBottom: '0.5rem' }}>
                       已选套餐
                     </div>
@@ -251,9 +275,38 @@ export default function PackagePaymentPage() {
                       {formatCompactTokenCount(Number(selectedPackage.credits || 0))}
                     </div>
                     <div style={{ color: '#64748b', fontSize: '0.85rem', marginTop: '0.3rem' }}>点数</div>
-                    <div style={{ fontWeight: 700, color: '#16a34a', fontSize: '1.4rem', marginTop: '0.5rem' }}>
-                      ¥{Number(selectedPackage.price_cny || 0).toFixed(2)}
+                    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+                      <span style={{ fontWeight: 700, color: '#16a34a', fontSize: '1.4rem' }}>
+                        {formatCny(selectedPackage.price_cny)}
+                      </span>
+                      {selectedPackageDiscount && (
+                        <span
+                          aria-label={`原价 ${formatCny(selectedPackageDiscount.originalPrice)}`}
+                          style={{ color: '#9ca3af', textDecoration: 'line-through', fontSize: '0.95rem', fontWeight: 600 }}
+                        >
+                          {formatCny(selectedPackageDiscount.originalPrice)}
+                        </span>
+                      )}
+                      {selectedPackageDiscount && (
+                        <span
+                          style={{
+                            background: '#fee2e2',
+                            color: '#dc2626',
+                            borderRadius: 999,
+                            padding: '0.1rem 0.5rem',
+                            fontSize: '0.74rem',
+                            fontWeight: 800,
+                          }}
+                        >
+                          {selectedPackageDiscount.discountLabel}
+                        </span>
+                      )}
                     </div>
+                    {selectedPackageDiscount && (
+                      <div style={{ color: '#dc2626', fontSize: '0.82rem', fontWeight: 700, marginTop: '0.3rem' }}>
+                        立省 {formatCny(selectedPackageDiscount.savings)}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

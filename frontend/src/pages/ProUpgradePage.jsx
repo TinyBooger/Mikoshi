@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import PageWrapper from '../components/PageWrapper';
 import { AuthContext } from '../components/AuthProvider';
 import { formatCompactTokenCount } from '../utils/creditDisplay';
+import { getTopUpDiscount } from '../utils/topupPackageDisplay';
 
 const planOptions = [
   { id: '1month', label: '1个月', amount: 15, unit: '/月', discount: null },
@@ -22,7 +23,7 @@ function isMobileBrowser() {
 }
 
 export default function ProUpgradePage() {
-  const { userData } = useContext(AuthContext);
+  const { userData, sessionToken } = useContext(AuthContext);
   const navigate = useNavigate();
   const [selectedPlan, setSelectedPlan] = useState('1month');
   const [isMobile, setIsMobile] = useState(() => {
@@ -40,7 +41,9 @@ export default function ProUpgradePage() {
     const fetchPackages = async () => {
       setLoadingPackages(true);
       try {
-        const response = await fetch(`${window.API_BASE_URL}/api/alipay/credit-packages`);
+        const response = await fetch(`${window.API_BASE_URL}/api/alipay/credit-packages`, {
+          headers: sessionToken ? { Authorization: sessionToken } : undefined,
+        });
         if (!response.ok) throw new Error('Failed to load packages');
         const data = await response.json();
         if (!cancelled) {
@@ -55,19 +58,25 @@ export default function ProUpgradePage() {
     };
     fetchPackages();
     return () => { cancelled = true; };
-  }, []);
+  }, [sessionToken]);
 
   useEffect(() => {
-    if (packages.length > 0 && selectedPackageId === null) {
-      const sorted = [...packages].sort((a, b) => Number(a.credits || 0) - Number(b.credits || 0));
-      setSelectedPackageId(sorted[0]?.id ?? null);
-    }
+    if (packages.length === 0) return;
+    if (selectedPackageId && packages.some((pkg) => pkg.id === selectedPackageId)) return;
+
+    const sorted = [...packages].sort((a, b) => Number(a.credits || 0) - Number(b.credits || 0));
+    setSelectedPackageId(sorted[0]?.id ?? null);
   }, [packages, selectedPackageId]);
 
   const sortedPackages = useMemo(
     () => [...packages].sort((a, b) => Number(a.credits || 0) - Number(b.credits || 0)),
     [packages]
   );
+  const selectedPackage = useMemo(
+    () => sortedPackages.find((pkg) => pkg.id === selectedPackageId) || null,
+    [sortedPackages, selectedPackageId]
+  );
+  const selectedPackageDiscount = getTopUpDiscount(selectedPackage);
 
   const isProActive = !!userData?.pro_active;
   const proDaysRemaining = Number(userData?.pro_days_remaining ?? 0);
@@ -291,9 +300,43 @@ export default function ProUpgradePage() {
               </div>
 
               <div style={{ marginTop: isMobile ? 12 : 18, marginBottom: isMobile ? 8 : 12 }}>
-                <div style={{ fontSize: isMobile ? '1.8rem' : '2.4rem', fontWeight: 900, color: '#111827', lineHeight: 1 }}>
-                  ￥{sortedPackages.find(p => p.id === selectedPackageId)?.price_cny ?? '—'}
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: isMobile ? '1.8rem' : '2.4rem', fontWeight: 900, color: '#111827', lineHeight: 1 }}>
+                    ￥{selectedPackage?.price_cny ?? '—'}
+                  </div>
+                  {selectedPackageDiscount && (
+                    <div
+                      aria-label={`原价 ￥${selectedPackageDiscount.originalPrice}`}
+                      style={{
+                        fontSize: isMobile ? '0.95rem' : '1.1rem',
+                        color: '#9ca3af',
+                        textDecoration: 'line-through',
+                        fontWeight: 700,
+                      }}
+                    >
+                      ￥{selectedPackageDiscount.originalPrice}
+                    </div>
+                  )}
                 </div>
+                {selectedPackageDiscount && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                    <span
+                      style={{
+                        background: '#fee2e2',
+                        color: '#dc2626',
+                        borderRadius: 999,
+                        padding: '2px 8px',
+                        fontSize: isMobile ? '0.68rem' : '0.74rem',
+                        fontWeight: 800,
+                      }}
+                    >
+                      {selectedPackageDiscount.badge}
+                    </span>
+                    <span style={{ color: '#dc2626', fontSize: isMobile ? '0.72rem' : '0.8rem', fontWeight: 800 }}>
+                      {selectedPackageDiscount.discountLabel} · 立省 ￥{selectedPackageDiscount.savings}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {sortedPackages.length > 0 ? (
@@ -341,6 +384,11 @@ export default function ProUpgradePage() {
                           }}
                         >
                           {formatCompactTokenCount(Number(pkg.credits || 0))}
+                          {pkg.first_purchase_only && (
+                            <span style={{ marginLeft: 3, color: '#dc2626', fontSize: '0.62rem', fontWeight: 800 }}>
+                              首购
+                            </span>
+                          )}
                         </button>
                       );
                     })}

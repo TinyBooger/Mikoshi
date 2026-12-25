@@ -24,6 +24,8 @@ from utils.credit_wallet import (
     get_credit_topup_packages,
     get_credit_topup_package_by_id,
     get_credit_topup_package_by_amount,
+    validate_credit_topup_package_for_user,
+    claim_first_purchase_eligibility,
     credit_wallet,
     reverse_wallet_credits_for_refund,
 )
@@ -430,6 +432,16 @@ def _handle_credit_topup(
                              source=source, status="failure", error_message="user_not_found")
         return
 
+    if package.get("first_purchase_only") and not claim_first_purchase_eligibility(db, user_id):
+        _finalize_payment_order(db=db, payment_order=payment_order, status="failure",
+                                error_message="first_purchase_not_eligible", trade_no=trade_no,
+                                total_amount=total_amount, source=source)
+        _record_order_result(db, out_trade_no=out_trade_no, order_type="credit_topup",
+                             user_id=user_id, trade_no=trade_no, total_amount=total_amount,
+                             source=source, status="failure", error_message="first_purchase_not_eligible")
+        logger.warning(f"微信首购充值订单未入账，用户已不满足首购条件: {out_trade_no}")
+        return
+
     try:
         credit_wallet(
             db,
@@ -538,6 +550,10 @@ async def create_order(
             topup_package = get_credit_topup_package_by_id(db, request.package_id)
             if not topup_package:
                 raise HTTPException(status_code=400, detail="无效的充值包")
+
+            package_error = validate_credit_topup_package_for_user(db, topup_package, authed_user_id)
+            if package_error:
+                raise HTTPException(status_code=400, detail=package_error)
 
             expected_amount = float(topup_package["price_cny"])
             if abs(float(request.total_amount) - expected_amount) > CREDIT_TOPUP_AMOUNT_TOLERANCE:
@@ -962,6 +978,10 @@ async def refund_order(
 
 
 @router.get("/credit-packages")
-async def get_credit_packages(db: Session = Depends(get_db)):
-    packages = get_credit_topup_packages(db)
+async def get_credit_packages(
+    db: Session = Depends(get_db),
+    session_token: Optional[str] = Header(None, alias="Authorization"),
+):
+    user_id = verify_session_token(session_token)
+    packages = get_credit_topup_packages(db, user_id=user_id)
     return {"success": True, "packages": packages}
