@@ -481,6 +481,7 @@ def _handle_credit_topup(
 
 class CreateOrderRequest(BaseModel):
     total_amount: float
+    payment_type: Optional[str] = None        # "app" for native APP pay; default NATIVE (QR)
     subject: str
     body: Optional[str] = None
     order_type: Optional[str] = None          # pro_upgrade | credit_topup
@@ -595,13 +596,25 @@ async def create_order(
 
         attach = _build_wechat_attach(resolved_user_id)
 
-        code_url = provider.create_native_order(
-            out_trade_no=out_trade_no,
-            total_amount=request.total_amount,
-            description=request.subject,
-            notify_url=notify_url,
-            attach=attach,
-        )
+        code_url = None
+        app_pay_params = None
+        if request.payment_type == "app":
+            # Native APP pay: server places an APP order and returns signed PayReq params.
+            app_pay_params = provider.create_app_order(
+                out_trade_no=out_trade_no,
+                total_amount=request.total_amount,
+                description=request.subject,
+                notify_url=notify_url,
+                attach=attach,
+            )
+        else:
+            code_url = provider.create_native_order(
+                out_trade_no=out_trade_no,
+                total_amount=request.total_amount,
+                description=request.subject,
+                notify_url=notify_url,
+                attach=attach,
+            )
 
         # Mock provider: auto-settle immediately for quicker local testing
         if provider.provider_name == "mock_wechat":
@@ -623,7 +636,7 @@ async def create_order(
 
         logger.info(f"微信支付创建订单成功: {out_trade_no}, provider={provider.provider_name}")
 
-        return {
+        response_payload = {
             "success": True,
             "code_url": code_url,
             "out_trade_no": out_trade_no,
@@ -633,6 +646,10 @@ async def create_order(
             "package": topup_package,
             "provider": provider.provider_name,
         }
+        if app_pay_params is not None:
+            response_payload["app_pay_params"] = app_pay_params
+            response_payload["payment_type"] = "app"
+        return response_payload
 
     except HTTPException:
         raise

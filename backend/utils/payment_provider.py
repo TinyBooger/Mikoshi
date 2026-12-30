@@ -1,4 +1,5 @@
 import os
+import time
 import uuid
 import logging
 from abc import ABC, abstractmethod
@@ -52,6 +53,18 @@ class BasePaymentProvider(ABC):
         pass
 
     @abstractmethod
+    def create_app_pay(
+        self,
+        out_trade_no: str,
+        total_amount: float,
+        subject: str,
+        notify_url: Optional[str] = None,
+        timeout_express: Optional[str] = None,
+        body: Optional[str] = None,
+    ) -> str:
+        pass
+
+    @abstractmethod
     def verify_notify(self, data: dict) -> bool:
         pass
 
@@ -101,6 +114,24 @@ class AlipayProvider(BasePaymentProvider):
             return_url=return_url,
             notify_url=notify_url,
             timeout_express=timeout_express,
+        )
+
+    def create_app_pay(
+        self,
+        out_trade_no: str,
+        total_amount: float,
+        subject: str,
+        notify_url: Optional[str] = None,
+        timeout_express: Optional[str] = None,
+        body: Optional[str] = None,
+    ) -> str:
+        return alipay_client.create_app_pay(
+            out_trade_no=out_trade_no,
+            total_amount=total_amount,
+            subject=subject,
+            notify_url=notify_url,
+            timeout_express=timeout_express,
+            body=body,
         )
 
     def verify_notify(self, data: dict) -> bool:
@@ -164,6 +195,19 @@ class MockPaymentProvider(BasePaymentProvider):
                        notify_url: Optional[str] = None, timeout_express: Optional[str] = None) -> str:
         logger.info(f"Mock支付创建WAP订单成功: {out_trade_no}, amount={total_amount}, subject={subject}")
         return self._build_mock_return_url(out_trade_no=out_trade_no, total_amount=total_amount, return_url=return_url)
+
+    def create_app_pay(
+        self,
+        out_trade_no: str,
+        total_amount: float,
+        subject: str,
+        notify_url: Optional[str] = None,
+        timeout_express: Optional[str] = None,
+        body: Optional[str] = None,
+    ) -> str:
+        logger.info(f"Mock支付创建APP订单成功: {out_trade_no}, amount={total_amount}, subject={subject}")
+        # Not a real signed order string; the app recognizes provider=mock and skips the Alipay SDK.
+        return f"MOCK_APP_ORDER::{out_trade_no}"
 
     def verify_notify(self, data: dict) -> bool:
         return True
@@ -277,6 +321,24 @@ class WeChatPayProvider:
             attach=attach,
         )
 
+    def create_app_order(
+        self,
+        out_trade_no: str,
+        total_amount: float,
+        description: str,
+        notify_url: Optional[str] = None,
+        time_expire: Optional[str] = None,
+        attach: Optional[str] = None,
+    ) -> dict:
+        return wechat_pay_client.create_app_order(
+            out_trade_no=out_trade_no,
+            total_amount_yuan=total_amount,
+            description=description,
+            notify_url=notify_url,
+            time_expire=time_expire,
+            attach=attach,
+        )
+
     def query_order(self, out_trade_no: str) -> dict:
         return wechat_pay_client.query_order(out_trade_no=out_trade_no)
 
@@ -330,6 +392,27 @@ class MockWeChatPayProvider:
         logger.info(f"Mock微信支付创建Native订单: {out_trade_no}, amount={total_amount}")
         # Return a placeholder code_url for testing; the QR code just encodes this string.
         return f"weixin://wxpay/bizpayurl?pr=MOCK_{out_trade_no}"
+
+    def create_app_order(
+        self,
+        out_trade_no: str,
+        total_amount: float,
+        description: str,
+        notify_url: Optional[str] = None,
+        time_expire: Optional[str] = None,
+        attach: Optional[str] = None,
+    ) -> dict:
+        logger.info(f"Mock wechat app order created: {out_trade_no}, amount={total_amount}")
+        # Placeholder PayReq; the app skips the WeChat SDK when provider is mock_wechat.
+        return {
+            "appId": os.getenv("WECHAT_APP_APPID", "").strip() or "wx_mock_app",
+            "partnerId": "mock_mchid",
+            "prepayId": f"wx_mock_prepay_{out_trade_no}",
+            "packageValue": "Sign=WXPay",
+            "nonceStr": uuid.uuid4().hex,
+            "timeStamp": str(int(time.time())),
+            "sign": "MOCK_SIGNATURE",
+        }
 
     def query_order(self, out_trade_no: str) -> dict:
         return {

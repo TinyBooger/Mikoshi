@@ -654,7 +654,20 @@ async def create_order(
             logger.warning("BACKEND_BASE_URL 未配置为公网地址，支付宝异步通知可能无法到达")
         
         # 根据支付类型创建订单
-        if request.payment_type == "wap":
+        payment_url = None
+        order_str = None
+        if request.payment_type == "app":
+            # Native APP pay: server signs the order; client passes orderStr to Alipay SDK.
+            order_str = provider.create_app_pay(
+                out_trade_no=out_trade_no,
+                total_amount=request.total_amount,
+                subject=request.subject,
+                notify_url=notify_url,
+                timeout_express=request.timeout_express,
+                body=request.body,
+            )
+            payment_url = order_str
+        elif request.payment_type == "wap":
             payment_url = provider.create_wap_pay(
                 out_trade_no=out_trade_no,
                 total_amount=request.total_amount,
@@ -704,7 +717,7 @@ async def create_order(
         
         logger.info(f"创建支付订单: {out_trade_no}, 金额: {request.total_amount}, provider={provider.provider_name}")
         
-        return {
+        response_payload = {
             "success": True,
             "payment_url": payment_url,
             "out_trade_no": out_trade_no,
@@ -714,6 +727,10 @@ async def create_order(
             "package": topup_package,
             "provider": provider.provider_name,
         }
+        if order_str is not None:
+            response_payload["order_str"] = order_str
+            response_payload["payment_type"] = "app"
+        return response_payload
 
     except HTTPException:
         raise
@@ -918,6 +935,112 @@ async def query_order(
         raise
     except Exception as e:
         logger.error(f"查询订单失败: {e}")
+        raise HTTPException(status_code=500, detail=f"查询订单失败: {str(e)}")
+
+
+@router.post("/query-app-order")
+async def query_app_order(
+    request: QueryOrderRequest,
+    db: Session = Depends(get_db),
+    session_token: Optional[str] = Header(None, alias="Authorization"),
+):
+    """
+    Query an APP order for the owning user (used by the native app after the SDK returns).
+    The client SDK result is only a hint; this endpoint asks Alipay for the authoritative
+    trade status and settles the order on TRADE_SUCCESS / TRADE_FINISHED.
+    """
+    try:
+        authed_user_id = verify_session_token(session_token)
+        if not authed_user_id:
+            raise HTTPException(status_code=401, detail="请先登录")
+
+        out_trade_no = (request.out_trade_no or "").strip()
+        if not out_trade_no:
+            raise HTTPException(status_code=400, detail="缺少商户订单号")
+
+        provider = _get_payment_provider()
+        record = db.query(PaymentOrder).filter(PaymentOrder.out_trade_no == out_trade_no).first()
+        owner_id = record.user_id if record else _extract_user_id(out_trade_no)
+        if not owner_id or owner_id != authed_user_id:
+            raise HTTPException(status_code=403, detail="只能查询自己的订单")
+
+        if record and record.status == "success":
+            return {
+                "success": True,
+                "paid": True,
+                "status": "success",
+                "trade_status": "TRADE_SUCCESS",
+                "out_trade_no": out_trade_no,
+                "trade_no": record.trade_no,
+                "provider": provider.provider_name,
+            }
+
+        if provider.provider_name == "mock":
+            return {
+                "success": True,
+                "paid": False,
+                "status": record.status if record else "processing",
+                "trade_status": "WAIT_BUYER_PAY",
+                "out_trade_no": out_trade_no,
+                "provider": provider.provider_name,
+            }
+
+        result = provider.query_order(out_trade_no=out_trade_no)
+        payload = result.get("alipay_trade_query_response") or {} if isinstance(result, dict) else {}
+        trade_status = payload.get("trade_status")
+        code = payload.get("code")
+        trade_no = payload.get("trade_no")
+
+        if code == "10000" and trade_status in ("TRADE_SUCCESS", "TRADE_FINISHED"):
+            resolved_order_type = _resolve_order_type_from_out_trade_no(out_trade_no)
+            gateway_amount = payload.get("total_amount")
+            total_amount_str = str(gateway_amount) if gateway_amount is not None else (
+                record.total_amount if record and record.total_amount else None
+            )
+            if resolved_order_type == "pro_upgrade":
+                _handle_pro_upgrade(
+                    db=db,
+                    out_trade_no=out_trade_no,
+                    trade_no=trade_no,
+                    total_amount=total_amount_str,
+                    source="alipay_query_poll",
+                )
+            elif resolved_order_type == "credit_topup":
+                _handle_credit_topup(
+                    db=db,
+                    out_trade_no=out_trade_no,
+                    trade_no=trade_no,
+                    total_amount=total_amount_str,
+                    source="alipay_query_poll",
+                )
+            db.refresh(record) if record else None
+            latest = db.query(PaymentOrder).filter(PaymentOrder.out_trade_no == out_trade_no).first()
+            paid = bool(latest and latest.status == "success")
+            return {
+                "success": True,
+                "paid": paid,
+                "status": latest.status if latest else "processing",
+                "trade_status": "TRADE_SUCCESS" if paid else (trade_status or "WAIT_BUYER_PAY"),
+                "out_trade_no": out_trade_no,
+                "trade_no": (latest.trade_no if latest and latest.trade_no else trade_no),
+                "provider": provider.provider_name,
+            }
+
+        return {
+            "success": True,
+            "paid": False,
+            "status": record.status if record else "processing",
+            "trade_status": trade_status or "WAIT_BUYER_PAY",
+            "gateway_code": code,
+            "out_trade_no": out_trade_no,
+            "trade_no": trade_no,
+            "provider": provider.provider_name,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"query app order failed: {e}")
         raise HTTPException(status_code=500, detail=f"查询订单失败: {str(e)}")
 
 

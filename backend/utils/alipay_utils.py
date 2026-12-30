@@ -5,11 +5,13 @@
 import os
 from alipay.aop.api.AlipayClientConfig import AlipayClientConfig
 from alipay.aop.api.DefaultAlipayClient import DefaultAlipayClient
+from alipay.aop.api.domain.AlipayTradeAppPayModel import AlipayTradeAppPayModel
 from alipay.aop.api.domain.AlipayTradePagePayModel import AlipayTradePagePayModel
 from alipay.aop.api.domain.AlipayTradeWapPayModel import AlipayTradeWapPayModel
 from alipay.aop.api.domain.AlipayTradeQueryModel import AlipayTradeQueryModel
 from alipay.aop.api.domain.AlipayTradeCloseModel import AlipayTradeCloseModel
 from alipay.aop.api.domain.AlipayTradeRefundModel import AlipayTradeRefundModel
+from alipay.aop.api.request.AlipayTradeAppPayRequest import AlipayTradeAppPayRequest
 from alipay.aop.api.request.AlipayTradePagePayRequest import AlipayTradePagePayRequest
 from alipay.aop.api.request.AlipayTradeWapPayRequest import AlipayTradeWapPayRequest
 from alipay.aop.api.request.AlipayTradeQueryRequest import AlipayTradeQueryRequest
@@ -224,6 +226,47 @@ class AlipayClient:
             logger.exception(f"创建手机支付订单失败: {e}")
             raise
     
+    def create_app_pay(self, out_trade_no: str, total_amount: float, subject: str,
+                       notify_url: str = None, timeout_express: str = None, body: str = None,
+                       quit_url: str = None):
+        """
+        创建 APP 支付订单（alipay.trade.app.pay）。
+
+        返回服务端签好名的 orderStr（URL 编码后的完整参数串），由客户端
+        原样传给支付宝 SDK 调起支付。orderStr 只在服务端生成，私钥不出后端。
+
+        注意：
+            - return_url 对 APP 支付不生效，支付结果以异步通知 + alipay.trade.query 为准
+            - 客户端同步回调仅作提示，不能作为到账依据
+        """
+        if not self.alipay:
+            raise Exception("支付宝客户端未初始化")
+
+        try:
+            model = AlipayTradeAppPayModel()
+            model.out_trade_no = out_trade_no
+            model.total_amount = f"{float(total_amount):.2f}"
+            model.subject = subject
+            model.product_code = "QUICK_MSECURITY_PAY"
+
+            if body:
+                model.body = body
+            if timeout_express:
+                model.timeout_express = timeout_express
+
+            request = AlipayTradeAppPayRequest(biz_model=model)
+            if notify_url:
+                request.notify_url = notify_url
+
+            response = self.alipay.sdk_execute(request)
+
+            logger.info(f"创建APP支付订单成功: {out_trade_no}")
+            return response
+
+        except Exception as e:
+            logger.exception(f"创建APP支付订单失败: {e}")
+            raise
+
     def verify_notify(self, data: dict):
         """
         验证支付宝异步通知签名
